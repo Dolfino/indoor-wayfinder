@@ -1,0 +1,119 @@
+<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Setor Verde • Centro Fashion</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#163730;font:14px system-ui;background:#edf2ef;display:flex;height:100dvh}aside{display:flex;flex-direction:column;background:white;width:330px;box-shadow:0 0 18px #1232;z-index:1}header{padding:22px 19px 14px;border-bottom:1px solid #dce5e2}small{font-size:11px;letter-spacing:1.4px;font-weight:700;color:#087854}h1{font-size:27px;margin:5px 0 6px;letter-spacing:-1px}p,span{color:#546e65;line-height:1.5;margin:0}input,button,select{font:inherit;color:inherit;border:1px solid #cbdcd5;border-radius:9px;background:white;padding:10px;cursor:pointer}input,select{width:100%;margin-top:10px}input{cursor:text}button:hover,.active{background:#e5f6ef}#list{flex:1;overflow:auto}#list button{width:100%;border:0;border-bottom:1px solid #edf1ef;border-radius:0;text-align:left;padding:12px 20px}b,span{display:block}span{font-size:12px;margin-top:3px}main{position:relative;flex:1;min-width:0;overflow:hidden}canvas{width:100%;height:100%;touch-action:none;cursor:grab}nav,footer{position:absolute;display:flex;align-items:center;gap:4px;background:white;border:1px solid #dbe4e0;box-shadow:0 3px 16px #1232;border-radius:13px;padding:5px;left:16px;top:16px}nav button{font-weight:600;border:0}nav .on{background:#08634b;color:white}footer{top:auto;bottom:16px;display:block;padding:12px 16px;max-width:calc(100% - 32px)}#zoom{position:absolute;right:16px;bottom:16px;display:grid;gap:4px;font-size:20px}#zoom button{width:44px}#count{margin-top:9px}#note{color:#93530c}
+@media(max-width:760px){body{flex-direction:column-reverse}aside{width:100%;height:36%;min-height:178px}header{padding:7px 12px}header small,header p,#count{display:none}h1{font-size:17px;margin:0}input,select{width:49%;padding:7px;margin-top:6px;font-size:13px}nav{left:6px;top:6px;font-size:12px}nav button{padding:8px}footer{left:6px;bottom:6px;max-width:calc(100% - 66px);padding:7px;font-size:12px}#zoom{right:6px;bottom:6px}}
+</style>
+<aside><header><small>CENTRO FASHION  /  PRÉVIA LOCAL</small><h1>Setor Verde</h1><p id="summary"></p>
+<input id="q" type="search" placeholder="Buscar marca, rua ou LUC" aria-label="Buscar marca, rua ou LUC">
+<select id="filter" aria-label="Filtrar lista"><option value="groups">Marcas mapeadas</option><option value="issues">Pendências</option><option value="manual">Marcações anteriores</option></select><span id="count"></span></header><div id="list"></div></aside>
+<main><canvas aria-label="Mapa interativo do setor Verde"></canvas>
+<nav><button class="on">Nomes</button><button>Planta numerada</button><button>Visão geral</button></nav>
+<footer><b id="title"></b><span id="sub"></span><span id="note"></span></footer>
+<div id="zoom"><button aria-label="Ampliar">+</button><button aria-label="Reduzir">−</button></div></main>
+<script>
+const data=__DATA__, $=s=>document.querySelector(s), canvas=$('canvas'), ctx=canvas.getContext('2d')
+const base=new Image(), pdf=new Image(), q=$('#q'), filter=$('#filter'), list=$('#list')
+const groups=data.groups, manual=data.manual, issues=data.entries.filter(v=>v.issue)
+const items={groups,issues,manual}, controls=document.querySelectorAll('nav button')
+const total=data.entries.length
+$('#summary').textContent=(total-issues.length)+' de '+total+' espaços com nome na prévia. '+issues.length+' para revisar.'
+let x=0,y=0,k=1,W,H,mode=0,selected=null
+const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+const address=o=>o.codes?.join(' · ')||o.luc||'Marcação anterior'
+const label=o=>o.issue?o.luc:o.name
+const detail=o=>o.issue?o.issue:address(o)
+function renderList(){
+ const query=normalize(q.value.trim())
+ const found=items[filter.value].filter(o=>normalize([o.name,o.street,address(o),o.issue].join(' ')).includes(query)).sort((a,b)=>label(a).localeCompare(label(b),'pt-BR'))
+ $('#count').textContent=found.length+' resultados'
+ list.replaceChildren()
+ for(const o of found){
+  const button=document.createElement('button'), b=document.createElement('b'), span=document.createElement('span')
+  b.textContent=label(o);span.textContent=detail(o);button.append(b,span)
+  if(selected===o)button.className='active'
+  button.onclick=()=>select(o,true);list.append(button)
+ }
+ if(!found.length)list.textContent='Nenhum resultado neste filtro.'
+}
+function select(o,center){
+ selected=o
+ $('#title').textContent=o?(o.name||o.luc):'Explore o mapa'
+ $('#sub').textContent=o?[o.street,address(o)].filter(Boolean).join(' • '):'Arraste para mover e use + ou − para ajustar o zoom.'
+ $('#note').textContent=o?.issue||''
+ if(center && o?.rect){
+  const [a,b,w,h]=o.rect
+  k=Math.min(2.55,W/(w+115),H/(h+115));x=W/2-(a+w/2)*k;y=H/2-(b+h/2)*k
+ }else if(center && o)fit()
+ renderList();draw()
+}
+function fit(){k=Math.min((W-25)/2560,(H-120)/3600);x=W/2-1450*k;y=H/2-1800*k;draw()}
+function resize(){
+ W=canvas.clientWidth;H=canvas.clientHeight
+ canvas.width=W*devicePixelRatio;canvas.height=H*devicePixelRatio
+ if(selected?.rect)select(selected,true);else fit()
+}
+function block(o,old){
+ const [a,b,w,h]=o.rect
+ if((a+w)*k+x<0||a*k+x>W||(b+h)*k+y<0||b*k+y>H)return
+ ctx.fillStyle=old?(o.type==='quiosque'?'#b75207':'#365d58'):o.kind==='QUIOSQUE'?'#b75207':({verde:'#087249',amarelo:'#865600',roxo:'#563497',azul:'#1046ad',branco:'#455468'})[data.sector]
+ ctx.beginPath();ctx.roundRect(a,b,w,h,Math.min(3,w/8));ctx.fill()
+ if(k*w<32)return
+ ctx.save();ctx.clip();ctx.translate(a+w/2,b+h/2)
+ let ww=w,hh=h
+ ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle'
+ let lines,fs
+ for(fs=Math.min(ww*.24,hh*.46,Math.max(13,24/k));fs>1;fs-=.25){
+  ctx.font='bold '+fs+'px Arial';lines=['']
+  for(const word of o.name.split(' ')){
+   const next=(lines.at(-1)+' '+word).trim()
+   if(lines.at(-1)&&ctx.measureText(next).width>ww-4)lines.push(word)
+   else lines[lines.length-1]=next
+  }
+  if(lines.length*fs*1.12<hh-2&&lines.every(l=>ctx.measureText(l).width<=ww-4))break
+ }
+ lines.forEach((l,i)=>ctx.fillText(l,0,(i-(lines.length-1)/2)*fs*1.12,ww-3));ctx.restore()
+}
+function draw(){
+ ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);ctx.clearRect(0,0,W,H)
+ ctx.translate(x,y);ctx.scale(k,k)
+ const img=mode?pdf:base
+ if(img.naturalWidth){
+  if(mode)ctx.drawImage(img,...data.placement)
+  else ctx.drawImage(img,0,0,3329,3600)
+ }
+ if(!mode){groups.forEach(o=>block(o,false));manual.forEach(o=>block(o,true))}
+ if(selected?.rect){
+  ctx.strokeStyle='#ffb300';ctx.lineWidth=4/k;ctx.strokeRect(...selected.rect)
+ }
+}
+function zoom(f,u=W/2,v=H/2){
+ const next=Math.min(16,Math.max(.08,k*f))
+ x=u-(u-x)*next/k;y=v-(v-y)*next/k;k=next;draw()
+}
+controls.forEach((button,i)=>button.onclick=()=>{
+ if(i===2){select(null,false);fit();return}
+ mode=i;controls.forEach((b,j)=>b.classList.toggle('on',j===mode));draw()
+})
+$('#zoom button').onclick=()=>zoom(1.5);$('#zoom button:last-child').onclick=()=>zoom(1/1.5)
+canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.002),e.offsetX,e.offsetY)}
+let drag
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.offsetX,e.offsetY,x,y]}
+canvas.onpointermove=e=>{if(drag){x=drag[2]+e.offsetX-drag[0];y=drag[3]+e.offsetY-drag[1];draw()}}
+canvas.onpointercancel=()=>drag=null
+canvas.onpointerup=e=>{
+ if(drag&&Math.hypot(e.offsetX-drag[0],e.offsetY-drag[1])<5){
+  const u=(e.offsetX-x)/k,v=(e.offsetY-y)/k
+  const hit=[...manual,...groups,...issues].find(o=>{if(!o.rect)return false;const [a,b,w,h]=o.rect;return u>=a&&u<a+w&&v>=b&&v<b+h})
+  if(hit)select(hit,true)
+ }
+ drag=null
+}
+q.oninput=renderList;filter.onchange=()=>{q.value='';select(null,false);list.scrollTop=0}
+base.onload=pdf.onload=draw
+base.src='data:image/webp;base64,__WEBP__'
+pdf.src='data:image/jpeg;base64,__PDF__'
+window.onresize=resize;resize()
+const start={verde:'ADDCX1115',azul:'RCRFR1147',amarelo:'R24DM2240',roxo:'RCRFR3160',branco:'RGLRC2168'}
+select(groups.find(o=>o.codes.includes(start[data.sector]))||groups.find(o=>o.rect[0]>1000&&o.rect[1]>1100&&o.rect[1]<2000)||groups[0]||null,true)
+</script></html>

@@ -38,10 +38,10 @@ function ConfigModal() {
   const {
     activeSector,
     setActiveSector,
-    allObjects,
+    allObjects: mapObjects,
     allLocationPoints,
     allCorridorLines,
-    objects,
+    objects: sectorObjects,
     categories,
     addStore,
     updateStore,
@@ -72,6 +72,8 @@ function ConfigModal() {
     setShowCorridorLines,
     importMapData,
   } = useContext(MapDataContext) as MapDataContextType;
+  const allObjects = mapObjects.filter(o => !o.brand);
+  const objects = sectorObjects.filter(o => !o.brand);
 
   const { navigation, setNavigation } = useContext(
     NavigationContext

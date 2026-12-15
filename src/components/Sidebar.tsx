@@ -1,7 +1,6 @@
 import logo from "../assets/img/pathpal-logo.svg";
 import { FiChevronRight, FiPlus, FiSettings, FiArrowRight } from "react-icons/fi";
 import { useContext, useEffect, useState, useRef } from "react";
-import { toast } from "react-toastify";
 import {
   MapDataContextType,
   NavigationContextType,
@@ -34,7 +33,7 @@ function Sidebar() {
     setIsConfigModalOpen,
     navigateToStoreAcrossSectors,
     isAdmin,
-    setIsAdmin,
+    toggleAdmin,
   } = useContext(MapDataContext) as MapDataContextType;
   const [parsedObjects, setParsedObjects] = useState<ParsedObjects>({});
   const [isRotating, setIsRotating] = useState(false);
@@ -49,21 +48,7 @@ function Sidebar() {
 
     if (next >= 5) {
       setLogoClicks(0);
-      setIsAdmin((prev) => {
-        const updated = !prev;
-        try {
-          if (updated) {
-            localStorage.setItem("centro-fashion:admin", "true");
-            toast.success("Modo Administrador ATIVADO!");
-          } else {
-            localStorage.removeItem("centro-fashion:admin");
-            toast.info("Modo Administrador DESATIVADO (Visão Visitante)");
-          }
-        } catch {
-          /* ignore */
-        }
-        return updated;
-      });
+      toggleAdmin();
     } else {
       setLogoClicks(next);
       clickTimeoutRef.current = window.setTimeout(() => setLogoClicks(0), 2000);

@@ -142,6 +142,7 @@ export const STORE_TYPE_META: Record<
 };
 
 export interface ObjectItem {
+  brand?: string;
   id: string;
   name: string;
   desc: string;
@@ -272,7 +273,7 @@ export interface MapDataContextType {
   showCorridorLines: boolean;
   setShowCorridorLines: React.Dispatch<React.SetStateAction<boolean>>;
   isAdmin: boolean;
-  setIsAdmin: React.Dispatch<React.SetStateAction<boolean>>;
+  toggleAdmin: () => void;
   importMapData: (data: {
     objects?: ObjectItem[];
     locationPoints?: LocationPoint[];

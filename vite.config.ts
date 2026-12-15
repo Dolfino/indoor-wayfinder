@@ -12,8 +12,17 @@ function syncDbPlugin() {
   return {
     name: "vite-plugin-sync-db",
     configureServer(server: { middlewares: { use: (route: string, fn: (req: any, res: any) => void) => void } }) {
-      server.middlewares.use("/api/sync-db", (req, res) => {
+      server.middlewares.use("/api/sync-db", async (req, res) => {
         if (req.method === "POST") {
+          const origin = process.env.MALL_ORIGIN || "http://127.0.0.1:5173";
+          const session = await fetch("http://127.0.0.1:4190/api/wayfinder/session", {
+            headers: { cookie: req.headers.cookie || "" },
+          }).catch(() => null);
+          if (!session?.ok || req.headers.origin !== origin) {
+            res.statusCode = 403;
+            res.end();
+            return;
+          }
           let body = "";
           req.on("data", (chunk: any) => {
             body += chunk.toString();
@@ -60,10 +69,13 @@ function syncDbPlugin() {
 // https://vitejs.dev/config/
 
 export default defineConfig(({ mode }) => {
+  const proxy = { "/api/wayfinder": "http://127.0.0.1:4190" };
   return {
     appType: "spa",
+    preview: { proxy, host: "127.0.0.1", port: 4186, strictPort: true },
     server: {
-      host: true,
+      proxy,
+      host: "127.0.0.1",
       port: 5173,
       watch: {
         // Ignora alterações em db.json para não recarregar a página durante o auto-save

@@ -1,0 +1,259 @@
+import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { homedir } from "node:os";
+import { occupancy } from "./occupancy.mjs";
+
+const derive = promisify(scrypt);
+const token = () => randomBytes(32).toString("hex");
+const digest = (s) => createHash("sha256").update(s).digest();
+const catalog = JSON.parse(
+  readFileSync(new URL("../src/assets/luc.json", import.meta.url), "utf8"),
+);
+const manual = JSON.parse(
+  readFileSync(new URL("../src/assets/db.json", import.meta.url), "utf8"),
+).objects;
+function allowed(key) {
+  const cell = catalog[key];
+  if (!Object.hasOwn(catalog, key)) return false;
+  const [, , x, y, w, h] = cell;
+  return !manual.some(
+    (o) =>
+      (o.sectorId || "verde") === key.split(":")[0] &&
+      o.x < x + w &&
+      o.y < y + h &&
+      o.x + (o.width ?? 75) > x &&
+      o.y + (o.height ?? 70) > y,
+  );
+}
+
+export function wayfinder({ directory, origin, initial = {} }) {
+  const site = new URL(origin);
+  const secure = site.protocol === "https:";
+  if (
+    origin !== site.origin ||
+    (!secure && !["127.0.0.1", "localhost"].includes(site.hostname))
+  )
+    throw Error("Defina a origem HTTPS ou local do mapa.");
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(join(directory, "mall.sqlite"));
+  db.exec(`PRAGMA busy_timeout=5000;
+    CREATE TABLE IF NOT EXISTS admin(id INTEGER PRIMARY KEY CHECK(id=1),salt TEXT NOT NULL,hash BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS revisions(version INTEGER PRIMARY KEY, names TEXT NOT NULL, changed INTEGER NOT NULL, date TEXT NOT NULL);`);
+  db.prepare("INSERT OR IGNORE INTO revisions SELECT 0,?,0,'' WHERE NOT EXISTS (SELECT 1 FROM revisions)")
+    .run(JSON.stringify(initial));
+  const attendance = occupancy(db);
+  const activation = join(directory, "ativacao.txt");
+  const account = () => db.prepare("SELECT * FROM admin WHERE id=1").get();
+  if (!account()) {
+    try {
+      writeFileSync(activation, token() + "\n", { flag: "wx", mode: 0o600 });
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+    }
+  }
+  const sessions = new Map();
+  let attempts = [];
+  const lifetime = 3600;
+  const cookie = secure ? "__Host-wayfinder" : "wayfinder_local";
+  const latest = () =>
+    db.prepare("SELECT * FROM revisions ORDER BY version DESC LIMIT 1").get();
+  const history = () =>
+    db
+      .prepare(
+        "SELECT version,date,changed AS count FROM revisions ORDER BY version DESC LIMIT 5 OFFSET 0",
+      )
+      .all()
+      .filter(
+        (r) =>
+          r.version > 0 &&
+          db
+            .prepare("SELECT 1 FROM revisions WHERE version=?")
+            .get(r.version - 1),
+      );
+  function publish(body, restore) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const old = latest();
+      if (body.version !== old.version) return 409;
+      const before = JSON.parse(old.names);
+      let names = { ...before };
+      if (restore) {
+        if (!Number.isSafeInteger(body.restore)) return 400;
+        const previous = db
+          .prepare("SELECT names FROM revisions WHERE version=?")
+          .get(body.restore - 1);
+        if (!previous) return 409;
+        names = JSON.parse(previous.names);
+      } else {
+        const changes = body.changes;
+        if (!changes || typeof changes !== "object" || Array.isArray(changes))
+          return 400;
+        for (const [key, value] of Object.entries(changes)) {
+          if (
+            !allowed(key) ||
+            typeof value !== "string" ||
+            !value.trim() ||
+            value.length > 100 ||
+            /^[=+@-]|[\u0000-\u001f]|^(SEM MARCA|S\/P|NAO TEM|DESOCUPADO|FECHADO|SEM PLACA|NÃO TEM|VAGO)$/i.test(
+              value.trim(),
+            )
+          )
+            return 400;
+          names[key] = value.trim();
+        }
+      }
+      const count = [
+        ...new Set([...Object.keys(before), ...Object.keys(names)]),
+      ].filter((k) => before[k] !== names[k]).length;
+      if (count) {
+        db.prepare("INSERT INTO revisions VALUES(?,?,?,?)").run(
+          old.version + 1,
+          JSON.stringify(names),
+          count,
+          new Date().toISOString(),
+        );
+        db.prepare("DELETE FROM revisions WHERE version<?").run(
+          old.version - 4,
+        );
+      }
+      db.exec("COMMIT");
+      return 200;
+    } finally {
+      if (db.isTransaction) db.exec("ROLLBACK");
+    }
+  }
+  const server = createServer(async (req, res) => {
+    function send(status, payload = {}) {
+      res.writeHead(status, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(JSON.stringify(payload));
+    }
+    try {
+      const route = new URL(req.url, origin).pathname;
+      const prefix = "/api/wayfinder/";
+      if (!route.startsWith(prefix)) return send(404);
+      const action = route.slice(prefix.length);
+      const now = Date.now();
+      for (const [id, end] of sessions) if (end <= now) sessions.delete(id);
+      const id = (req.headers.cookie || "")
+        .split(/; */)
+        .find((v) => v.startsWith(cookie + "="))
+        ?.slice(cookie.length + 1);
+      const authenticated = !!id && sessions.has(id);
+      const setCookie = (value, ttl) =>
+        res.setHeader(
+          "Set-Cookie",
+          cookie +
+            "=" +
+            value +
+            "; Max-Age=" +
+            ttl +
+            "; HttpOnly; Path=/; SameSite=Strict" +
+            (secure ? "; Secure" : ""),
+        );
+      if (req.method === "GET") {
+        if (action === "occupancy")
+          return authenticated ? send(200, attendance.read()) : send(401);
+        if (action === "session") return send(authenticated ? 200 : 401);
+        if (action === "history")
+          return authenticated ? send(200, history()) : send(401);
+        if (action !== "state") return send(404);
+        const current = latest();
+        return send(200, {
+          version: current.version,
+          names: JSON.parse(current.names),
+          admin: authenticated,
+          setup: !account(),
+        });
+      }
+      if (
+        req.method !== "POST" ||
+        req.headers.origin !== origin ||
+        !req.headers["content-type"]?.startsWith("application/json")
+      )
+        return send(403);
+      if (action === "logout") {
+        sessions.delete(id);
+        setCookie("", 0);
+        return send(200);
+      }
+      if (action !== "login" && !authenticated) return send(401);
+      let size = 0;
+      const chunks = [];
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > (action === "login" ? 2048 : 1024 * 1024)) return send(413);
+        chunks.push(chunk);
+      }
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString());
+      } catch {
+        return send(400);
+      }
+      if (!body || typeof body !== "object") return send(400);
+      if (action === "login") {
+        attempts = attempts.filter((v) => now - v < 60000);
+        if (attempts.length >= 8) return send(429);
+        attempts.push(now);
+        const existing = account();
+        if (
+          typeof body.password !== "string" ||
+          body.password.length < 12 ||
+          body.password.length > 256
+        )
+          return send(400);
+        if (
+          !existing &&
+          (typeof body.code !== "string" ||
+            !timingSafeEqual(
+              digest(body.code.trim()),
+              digest(readFileSync(activation, "utf8").trim()),
+            ))
+        )
+          return send(401);
+        const salt = existing?.salt || token();
+        const hash = await derive(body.password, salt, 64);
+        if (!existing) {
+          if (account()) return send(409);
+          db.prepare("INSERT INTO admin VALUES(1,?,?)").run(salt, hash);
+          rmSync(activation, { force: true });
+        } else if (!timingSafeEqual(existing.hash, hash)) return send(401);
+        attempts = [];
+        sessions.delete(id);
+        const next = token();
+        sessions.set(next, Date.now() + lifetime * 1000);
+        setCookie(next, lifetime);
+        return send(200);
+      }
+      if (!sessions.has(id)) return send(401);
+      if (action === "occupancy") return send(attendance.save(body));
+      if (!["publish", "restore"].includes(action)) return send(404);
+      return send(publish(body, action === "restore"));
+    } catch {
+      if (!res.headersSent) send(500);
+    }
+  });
+  server.on("close", () => db.close());
+  return server;
+}
+
+if (import.meta.main) {
+  const directory =
+    process.env.MALL_DATA || join(homedir(), ".indoor-wayfinder");
+  const origin = process.env.MALL_ORIGIN || "http://127.0.0.1:4186";
+  const initial = process.env.MALL_INITIAL
+    ? JSON.parse(readFileSync(process.env.MALL_INITIAL, "utf8"))
+    : {};
+  wayfinder({ directory, origin, initial }).listen(
+    Number(process.env.MALL_PORT || 4190),
+    process.env.MALL_HOST || "127.0.0.1",
+  );
+}

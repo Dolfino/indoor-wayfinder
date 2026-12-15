@@ -1,0 +1,168 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "react-toastify";
+import type { Names, Survey } from "./survey";
+
+type State = { admin: boolean; setup: boolean; version: number; names: Names };
+export async function api<T>(route: string, body?: unknown): Promise<T> {
+  const response = await fetch("/api/wayfinder/" + route, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+    ...(body
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  if (
+    !response.ok ||
+    !response.headers.get("content-type")?.includes("application/json")
+  ) {
+    if (response.status === 401)
+      throw Error(
+        route === "login"
+          ? "Senha ou código inválido."
+          : "Sessão expirada. Entre novamente.",
+      );
+    if (response.status === 409)
+      throw Error(
+        "O mapa foi alterado. Feche e reabra a importação para comparar novamente.",
+      );
+    if (response.status === 429)
+      throw Error("Aguarde um minuto antes de tentar novamente.");
+    if (response.status === 400)
+      throw Error("Confira os dados informados e as posições cadastradas.");
+    throw Error("Serviço do mapa indisponível.");
+  }
+  return response.json();
+}
+export function useSharedSurvey(param: string | null) {
+  const [isAdmin, setAdmin] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [setup, setSetup] = useState(false);
+  const [survey, setSurvey] = useState<Survey>({
+    version: -1,
+    names: {},
+    history: [],
+  });
+  const [showSurvey, setShowSurvey] = useState(false);
+  const seq = useRef(0);
+  const first = useRef(param);
+  const refresh = useCallback(
+    async (force = false) => {
+      const n = ++seq.current;
+      const state = await api<State>("state");
+      if (n !== seq.current) return;
+      setSetup(state.setup);
+      setAdmin(state.admin);
+      if (!state.admin) setShowSurvey(false);
+      if (state.admin) setLoginOpen(false);
+      setSurvey((prev) =>
+        prev.version === state.version || (!force && showSurvey && state.admin)
+          ? prev
+          : {
+              names: state.names,
+              version: state.version,
+              history: [],
+            },
+      );
+      if (!state.admin && ["true", "1"].includes(first.current || ""))
+        setLoginOpen(true);
+      first.current = null;
+    },
+    [showSurvey],
+  );
+  const logout = useCallback(async () => {
+    ++seq.current;
+    setAdmin(false);
+    setShowSurvey(false);
+    setLoginOpen(false);
+    try {
+      await api("logout", {});
+      await refresh(true);
+    } catch {
+      toast.error(
+        "Não foi possível confirmar a saída. Feche o navegador e verifique a conexão.",
+      );
+    }
+  }, [refresh]);
+  function toggleAdmin() {
+    if (isAdmin) void logout();
+    else
+      void refresh()
+        .then(() => setLoginOpen(true))
+        .catch(() => toast.error("Serviço do mapa indisponível."));
+  }
+  useEffect(() => {
+    const sync = () =>
+      refresh().catch(() => {
+        setAdmin(false);
+        setShowSurvey(false);
+        if (first.current !== null) {
+          first.current = null;
+          toast.error(
+            "Serviço do mapa indisponível. Não foi possível carregar os nomes compartilhados.",
+          );
+        }
+      });
+    if (["false", "0"].includes(first.current || "")) {
+      first.current = null;
+      void logout();
+    } else void sync();
+    const timer = setInterval(sync, 15000);
+    window.addEventListener("focus", sync);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", sync);
+      ++seq.current;
+    };
+  }, [refresh, logout]);
+  useEffect(() => {
+    const toggle = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        toggleAdmin();
+      }
+    };
+    window.addEventListener("keydown", toggle);
+    return () => window.removeEventListener("keydown", toggle);
+  });
+  async function login(password: string, code: string) {
+    await api("login", { password, code });
+    await refresh(true);
+  }
+  async function openImport() {
+    if (!isAdmin) return;
+    try {
+      await refresh(true);
+      const history = await api<Survey["history"]>("history");
+      setSurvey((prev) => ({ ...prev, history }));
+      setShowSurvey(true);
+    } catch {
+      toast.error("Não foi possível carregar o histórico. Verifique a sessão.");
+    }
+  }
+  async function applySurvey(changes: Names | number) {
+    if (!isAdmin || !showSurvey) throw Error("Acesso restrito.");
+    const version = survey.version;
+    if (typeof changes === "number")
+      await api("restore", { version, restore: changes });
+    else await api("publish", { version, changes });
+    await refresh(true);
+    toast.success("Alterações publicadas no mapa compartilhado.");
+  }
+  return {
+    isAdmin,
+    toggleAdmin,
+    loginOpen,
+    setup,
+    login,
+    closeLogin: () => setLoginOpen(false),
+    survey,
+    showSurvey,
+    openImport,
+    closeImport: () => setShowSurvey(false),
+    applySurvey,
+  };
+}

@@ -69,7 +69,7 @@ function Objects({ handleObjectClick, className }: ObjectsProps) {
         // prefixa o ícone visual para destacar claramente no mapa
         const displayName = typeMeta.isAccessOrService
           ? `${typeMeta.icon} ${store.name}`
-          : store.name;
+          : store.brand || store.name;
 
         // Limite de caracteres por linha com base na largura da caixa
         // Boxes estreitos (ex: w=45px) usam linhas curtas (6 a 8 letras)
@@ -85,11 +85,11 @@ function Objects({ handleObjectClick, className }: ObjectsProps) {
         const fontByWidth = availW / (longestLineLen * 0.58);
         const fontByHeight = availH / (lines.length * 1.25);
         const fontSize = Math.max(
-          7,
-          Math.min(Math.floor(fontByWidth), Math.floor(fontByHeight), 36)
+          store.brand ? 1 : 7,
+          Math.min(store.brand ? fontByWidth * .8 : Math.floor(fontByWidth), Math.floor(fontByHeight), 36)
         );
         const lineHeight = Math.round(fontSize * 1.18);
-        const strokeW = Math.max(1.5, Math.min(Math.round(fontSize * 0.08), 3));
+        const strokeW = store.brand ? fontSize * .09 : Math.max(1.5, Math.min(Math.round(fontSize * 0.08), 3));
 
         // Centro da caixa
         const cx = store.x + w / 2;

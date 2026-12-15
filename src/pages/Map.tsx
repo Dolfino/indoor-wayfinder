@@ -1,4 +1,8 @@
-import { createContext, useEffect, useMemo, useState } from "react";
+import { useSharedSurvey } from "@/utils/useSharedSurvey";
+import AdminLogin from "@/components/AdminLogin";
+import { createContext, lazy, Suspense, useEffect, useMemo, useState } from "react";
+import luc from "@/assets/luc.json";
+import { surveyStores, type Catalog } from "@/utils/survey";
 import { isDesktop, isMobile } from "react-device-detect";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -31,40 +35,17 @@ import {
 import { navigateToObject, resetEdges } from "@/utils/navigationHelper";
 import { toast } from "react-toastify";
 
+const SurveyDialog = lazy(() => import("@/components/SurveyDialog"));
+const OccupancyDialog = lazy(() => import("@/components/OccupancyDialog"));
+const catalog = luc as unknown as Catalog;
 export const NavigationContext = createContext<NavigationContextType | null>(null);
 export const MapDataContext = createContext<MapDataContextType | null>(null);
 
 const STORAGE_KEY_STORES = "centro-fashion:stores-v3";
 const STORAGE_KEY_LOCATIONS = "centro-fashion:locations-v1";
 const STORAGE_KEY_CORRIDORS = "centro-fashion:corridors-v1";
-const STORAGE_KEY_ADMIN = "centro-fashion:admin";
 const DEFAULT_POSITION = "v_pedro_pereira_centro";
 const SUPPORTED_SECTORS: SectorId[] = ["verde", "azul", "amarelo", "roxo", "branco"];
-
-function loadAdminMode(searchParams: URLSearchParams): boolean {
-  const param = searchParams.get("admin");
-  if (param === "true" || param === "1") {
-    try {
-      localStorage.setItem(STORAGE_KEY_ADMIN, "true");
-    } catch {
-      /* ignore */
-    }
-    return true;
-  }
-  if (param === "false" || param === "0") {
-    try {
-      localStorage.removeItem(STORAGE_KEY_ADMIN);
-    } catch {
-      /* ignore */
-    }
-    return false;
-  }
-  try {
-    return localStorage.getItem(STORAGE_KEY_ADMIN) === "true";
-  } catch {
-    return false;
-  }
-}
 
 function normalizeSector(sectorId?: string): SectorId {
   if (
@@ -213,36 +194,11 @@ function Map() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSector = normalizeSector(searchParams.get("sector") || "verde");
   const rawPosition = searchParams.get("position");
-  const [isAdmin, setIsAdmin] = useState<boolean>(() => loadAdminMode(searchParams));
-
-  // Atalho de teclado: Ctrl + Shift + A para alternar entre modo visitante e modo admin
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.ctrlKey && e.shiftKey && (e.key === "A" || e.key === "a")) {
-        e.preventDefault();
-        setIsAdmin((prev) => {
-          const next = !prev;
-          try {
-            if (next) {
-              localStorage.setItem(STORAGE_KEY_ADMIN, "true");
-              toast.success("Modo Administrador ATIVADO!");
-            } else {
-              localStorage.removeItem(STORAGE_KEY_ADMIN);
-              toast.info("Modo Administrador DESATIVADO (Visão Visitante)");
-            }
-          } catch {
-            /* ignore */
-          }
-          return next;
-        });
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  // CRUD Lojas / Estabelecimentos (Todos os setores)
+  const {isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
   const [storeList, setStoreList] = useState<ObjectItem[]>(loadStores);
+  const [showOccupancy,setShowOccupancy] = useState(false);
+  const imported = useMemo(() => surveyStores(survey.names, catalog, storeList), [survey.names, storeList]);
+
   const [isDemarcating, setIsDemarcating] = useState(false);
   const [demarcationDraft, setDemarcationDraft] = useState<DemarcationDraft | null>(null);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
@@ -282,12 +238,12 @@ function Map() {
   // Enrich all objects with categoryName and normalized sectorId
   const allObjects = useMemo(() => {
     const catMap = new globalThis.Map(categories.map((c) => [c.id, c.name]));
-    return storeList.map((o) => ({
+    return [...storeList, ...imported].map((o) => ({
       ...o,
       sectorId: normalizeSector(o.sectorId),
       categoryName: catMap.get(o.categoryId) || "",
     }));
-  }, [storeList, categories]);
+  }, [storeList, imported, categories]);
 
   // Dados filtrados apenas para o setor ativo
   const objects = useMemo(
@@ -316,9 +272,10 @@ function Map() {
     sector: SectorId,
     storesSource: ObjectItem[] = storeList,
     pointsSource: LocationPoint[] = allLocationPoints,
-    linesSource: CorridorLine[] = allCorridorLines
+    linesSource: CorridorLine[] = allCorridorLines,
+    overlay = storesSource === storeList ? imported : surveyStores(survey.names, catalog, storesSource)
   ) {
-    const sectorStores = storesSource.filter(
+    const sectorStores = [...storesSource, ...overlay].filter(
       (s) => normalizeSector(s.sectorId) === sector
     );
     const sectorPoints = pointsSource.filter(
@@ -332,6 +289,26 @@ function Map() {
     setGraphData(newGraph);
     graph.loadGraph(newGraph);
   }
+
+  useEffect(() => {
+    if (survey.version < 0) return;
+    resetEdges();
+    setPendingCrossSectorRoute(null);
+    setNavigation(prev => ({ ...prev, end: "" }));
+    rebuildGraphForSector(activeSector);
+  }, [survey.version]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setShowOccupancy(false);
+      setIsConfigModalOpen(false);
+      setIsDemarcating(false);
+      setIsAddingPoint(false);
+      setIsDrawingCorridor(false);
+      setEditingStore(null);
+      setDemarcationDraft(null);
+    }
+  }, [isAdmin]);
 
   // Troca de Setor Ativo
   function setActiveSector(nextSector: SectorId) {
@@ -526,6 +503,7 @@ function Map() {
 
   // Sincroniza automaticamente com src/assets/db.json quando em ambiente de desenvolvimento
   useEffect(() => {
+    if (!isAdmin || !import.meta.env.DEV) return;
     fetch("/api/sync-db", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -917,7 +895,7 @@ function Map() {
     showCorridorLines,
     setShowCorridorLines,
     isAdmin,
-    setIsAdmin,
+    toggleAdmin,
     importMapData,
   };
 
@@ -931,14 +909,27 @@ function Map() {
               isDesktop ? "-ml-80 lg:ml-0" : ""
             } flex-col md:p-6 p-2 transition-all duration-150 ease-in overflow-hidden`}
           >
-            <Toolbar />
+            <Toolbar onImport={openImport} onOccupancy={()=>setShowOccupancy(true)} />
+            {isAdmin && showOccupancy && (
+              <Suspense fallback={<span>Carregando ocupação…</span>}>
+                <OccupancyDialog catalog={catalog} manual={storeList} names={survey.names}
+                  close={()=>setShowOccupancy(false)} />
+              </Suspense>
+            )}
+            {isAdmin && showSurvey && (
+              <Suspense fallback={<span>Carregando importação…</span>}>
+                <SurveyDialog catalog={catalog} survey={survey} manual={storeList}
+                  close={closeImport} apply={applySurvey} />
+              </Suspense>
+            )}
             <div className="center flex-1 min-h-0 w-full overflow-hidden rounded-xl shadow-sm bg-white">
               <IndoorMapWrapper />
             </div>
           </main>
           {navigation.end && isMobile && <MobileRouteDetails />}
         </div>
-        <ConfigModal />
+        {isAdmin && <ConfigModal />}
+        {!isAdmin && loginOpen && <AdminLogin setup={setup} login={login} close={closeLogin} />}
       </NavigationContext.Provider>
     </MapDataContext.Provider>
   );

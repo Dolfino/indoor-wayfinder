@@ -1,0 +1,197 @@
+.attendance {
+  margin: auto;
+  width: min(1500px, 97vw);
+  max-width: 98vw;
+  max-height: 96dvh;
+  border-radius: 16px;
+  background: #fff;
+  color: #163b36;
+  font-size: 14px;
+}
+.attendance[open] {
+  display: flex;
+  flex-direction: column;
+  height: 94dvh;
+}
+.attendance::backdrop {
+  background: #0f172aba;
+}
+.attendance header,
+.attendance .filters,
+.attendance .plan > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.attendance header {
+  background: #123e38;
+  color: white;
+}
+.attendance header > div,
+.attendance .plan > div b {
+  margin-right: auto;
+}
+.attendance header p {
+  font-size: 12px;
+  color: #bde8d5;
+}
+.attendance h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.attendance h3 {
+  font-size: 15px;
+  font-weight: 700;
+}
+.attendance :is(button, input, select) {
+  background: white;
+  border: 1px solid #ccdbd7;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: #133c36;
+  max-width: 100%;
+  font-size: 13px;
+}
+.attendance button:hover {
+  background: #edf7f2;
+}
+.attendance button.primary {
+  background: #067456;
+  color: white;
+}
+.attendance button:disabled {
+  opacity: 0.5;
+}
+.attendance input[type="search"] {
+  flex: 1;
+  min-width: 166px;
+}
+.attendance .warn {
+  background: #fffaeb;
+  color: #77410e;
+  padding: 8px 16px;
+  font-size: 13px;
+}
+.attendance .workspace {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr) 282px;
+  min-height: 0;
+}
+.attendance .records,
+.attendance .plan {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.attendance .records h3 {
+  padding: 14px;
+}
+.attendance .scroll,
+.attendance .detail {
+  overflow: auto;
+}
+.attendance .records button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid #e2ebe7;
+  border-radius: 0;
+  padding: 10px 14px;
+}
+.attendance .records button[aria-pressed="true"] {
+  background: #e0f2ec;
+  box-shadow: inset 4px 0 #057656;
+}
+.attendance .plan {
+  background: #f3f6f6;
+}
+.attendance .plan svg {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  touch-action: none;
+  cursor: grab;
+}
+.attendance .plan rect {
+  cursor: pointer;
+}
+.attendance .legend {
+  font-size: 12px;
+  font-weight: 600;
+}
+.attendance .detail {
+  padding: 16px;
+}
+.attendance .detail p {
+  margin: 6px 0 12px;
+}
+.attendance dl {
+  margin: 12px 0;
+}
+.attendance dl > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid #e2ebe7;
+  font-size: 13px;
+}
+.attendance dd {
+  font-weight: bold;
+}
+.attendance .months {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  font-size: 12px;
+  margin-top: 10px;
+}
+.attendance .months span {
+  background: #f5f7f7;
+  padding: 6px;
+  border-radius: 5px;
+}
+.attendance form {
+  display: grid;
+  gap: 18px;
+  width: min(540px, 100%);
+  margin: 24px auto;
+  padding: 16px;
+}
+.attendance form input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+@media (max-width: 960px) {
+  .attendance[open] {
+    display: block;
+    overflow: auto;
+  }
+  .attendance .workspace {
+    display: flex;
+    flex-direction: column;
+  }
+  .attendance .records {
+    height: 195px;
+  }
+  .attendance .plan {
+    height: 60dvh;
+  }
+  .attendance .filters > * {
+    flex: auto;
+  }
+  .attendance .filters,
+  .attendance header {
+    padding: 9px;
+  }
+  .attendance .plan > div {
+    padding: 7px;
+  }
+  .attendance h2 {
+    font-size: 17px;
+  }
+}

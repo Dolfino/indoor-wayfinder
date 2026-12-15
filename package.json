@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "survey:server": "node server/wayfinder.mjs",
     "dev": "vite",
     "build": "tsc && vite build --emptyOutDir",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
@@ -12,6 +13,7 @@
   },
   "dependencies": {
     "@vercel/analytics": "^1.4.0",
+    "fflate": "^0.8.3",
     "react": "^18.2.0",
     "react-device-detect": "^2.2.3",
     "react-dom": "^18.2.0",

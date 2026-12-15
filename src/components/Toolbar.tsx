@@ -13,7 +13,7 @@ import SearchBar from "./SearchBar";
 import { FiSettings, FiGitCommit } from "react-icons/fi";
 import Tooltip from "./ui/Tooltip";
 
-function Toolbar() {
+function Toolbar({ onImport, onOccupancy }: { onImport: () => void; onOccupancy: () => void }) {
   const { navigation, setIsEditMode } = useContext(
     NavigationContext
   ) as NavigationContextType;
@@ -26,6 +26,7 @@ function Toolbar() {
     setIsDemarcating,
     setIsAddingPoint,
     isAdmin,
+    toggleAdmin,
   } = useContext(MapDataContext) as MapDataContextType;
 
   return (
@@ -52,6 +53,16 @@ function Toolbar() {
 
       {isAdmin && (
         <>
+          <button type="button" onClick={onImport}
+            className="h-12 rounded bg-emerald-700 hover:bg-emerald-800 px-3 text-white font-semibold text-sm shadow-sm">
+            Importar Excel
+          </button>
+          <button type="button" onClick={onOccupancy} className="h-12 rounded bg-slate-700 hover:bg-slate-800 px-3 text-white font-semibold text-sm shadow-sm">
+            Ocupação
+          </button>
+          <button type="button" onClick={toggleAdmin} className="h-12 px-3 rounded bg-white text-sm font-semibold text-slate-700 border">
+            Sair do modo admin
+          </button>
           <Tooltip
             content="Desenhar Retas dos Corredores (Malha de Rotas)"
             className="bg-orange-600"

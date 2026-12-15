@@ -1,5 +1,5 @@
 # Estágio 1: Build da aplicação React + Vite
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Instala todas as dependências necessárias para o build
-RUN npm install
+RUN npm ci
 
 # Copia todo o código fonte
 COPY . .
@@ -17,6 +17,11 @@ RUN npm run build
 
 # Estágio 2: Nginx Alpine de alta performance
 FROM nginx:alpine
+
+RUN apk add --no-cache libstdc++
+COPY --from=builder /usr/local/bin/node /usr/local/bin/node
+COPY server/*.mjs server/initial.json /app/server/
+COPY src/assets/luc.json src/assets/db.json /app/src/assets/
 
 # Remove configurações padrão do Nginx
 RUN rm -rf /etc/nginx/conf.d/*

@@ -97,7 +97,7 @@ function IndoorMapWrapper() {
         object={object}
         onClose={() => setModalOpen((cur) => !cur)}
         objectNavigation={handleNavigationClick}
-        onEditStore={adminOnly(isAdmin, handleEditStoreClick)}
+        onEditStore={adminOnly(isAdmin && !object.brand, handleEditStoreClick)}
         onEnterPortalSector={
           object?.portalToSectorId
             ? () => handlePortalSwitchSector(object)
@@ -212,7 +212,7 @@ function IndoorMapWrapper() {
       <TransformWrapper
         centerOnInit
         minScale={isMobile ? 0.3 : 0.6}
-        maxScale={4}
+        maxScale={12}
         panning={{ disabled: isDemarcating || isAddingPoint || isDrawingCorridor }}
         doubleClick={{ mode: "reset", disabled: isDemarcating || isAddingPoint || isDrawingCorridor }}
         initialScale={isMobile ? 0.35 : 0.75}
