@@ -10,7 +10,8 @@ import { isDesktop } from "react-device-detect";
 import EditPositionButton from "./EditPositionButton";
 import DesktopRouteDetails from "./DesktopRouteDetails";
 import SearchBar from "./SearchBar";
-import { FiSettings, FiGitCommit, FiLock } from "react-icons/fi";
+import { FiSettings, FiGitCommit, FiLock, FiEdit, FiLogOut, FiBarChart2 } from "react-icons/fi";
+import { FaFileExcel } from "react-icons/fa6";
 import Tooltip from "./ui/Tooltip";
 
 function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport: () => void; onOccupancy: () => void }) {
@@ -70,18 +71,19 @@ function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport:
       )}
 
       {isAdmin && (
-        <>
-          <button type="button" onClick={onShop} className="h-12 rounded bg-emerald-800 px-3 text-white font-bold">Editar loja</button>
-          <button type="button" onClick={onImport}
-            className="h-12 rounded bg-emerald-700 hover:bg-emerald-800 px-3 text-white font-semibold text-sm shadow-sm">
-            Importar Excel
-          </button>
-          <button type="button" onClick={onOccupancy} className="h-12 rounded bg-slate-700 hover:bg-slate-800 px-3 text-white font-semibold text-sm shadow-sm">
-            Ocupação
-          </button>
-          <button type="button" onClick={toggleAdmin} className="h-12 px-3 rounded bg-white text-sm font-semibold text-slate-700 border">
-            Sair do modo admin
-          </button>
+        <div role="group" aria-label="Administração" className="flex w-full flex-wrap justify-between gap-y-2 md:contents">
+          {[
+            { label: "Editar loja", Icon: FiEdit, action: onShop, color: "bg-emerald-800 text-white" },
+            { label: "Importar Excel", Icon: FaFileExcel, action: onImport, color: "bg-emerald-700 hover:bg-emerald-800 text-white" },
+            { label: "Ocupação", Icon: FiBarChart2, action: onOccupancy, color: "bg-slate-700 hover:bg-slate-800 text-white" },
+            { label: "Sair do modo admin", Icon: FiLogOut, action: toggleAdmin, color: "bg-white text-slate-700 border" },
+          ].map(({ label, Icon, action, color }) => (
+            <button key={label} type="button" onClick={action} title={label} aria-label={label}
+              className={`h-12 w-12 md:w-auto md:px-3 center rounded text-sm font-semibold shadow-sm ${color}`}>
+              <Icon className="md:hidden" aria-hidden="true" size={20} />
+              <span className="hidden md:inline">{label}</span>
+            </button>
+          ))}
           <Tooltip
             content="Desenhar Retas dos Corredores (Malha de Rotas)"
             className="bg-orange-600"
@@ -114,7 +116,7 @@ function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport:
               <FiSettings className="text-lg" />
             </button>
           </Tooltip>
-        </>
+        </div>
       )}
 
       {navigation.end && isDesktop && <DesktopRouteDetails />}
