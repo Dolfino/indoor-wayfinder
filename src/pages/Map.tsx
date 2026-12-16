@@ -933,7 +933,7 @@ function Map() {
           {navigation.end && isMobile && <MobileRouteDetails />}
         </div>
         {isAdmin && <ConfigModal onShop={id=>{setIsConfigModalOpen(false);setEditor({initial:allObjects.find(o=>o.id===id)})}} />}
-        {isAdmin && editor && <ShopEditor initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar a categoria."))} />}
+        {isAdmin && editor && <ShopEditor navigate={navigateToStoreAcrossSectors} initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar a categoria."))} />}
         {!isAdmin && loginOpen && <AdminLogin setup={setup} login={login} close={closeLogin} />}
       </NavigationContext.Provider>
     </MapDataContext.Provider>

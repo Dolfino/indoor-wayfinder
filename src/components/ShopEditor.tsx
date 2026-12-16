@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { api } from "@/utils/useSharedSurvey";
+import { STORE_TYPE_META } from "@/utils/types";
+import { FiInfo, FiNavigation } from "react-icons/fi";
 import { SECTORS, type ObjectItem, type Category } from "@/utils/types";
 
 type Profile = {
@@ -22,12 +24,14 @@ export default function ShopEditor({
   initial,
   close,
   saved,
+  navigate,
 }: {
   stores: ObjectItem[];
   categories: Category[];
   initial?: ObjectItem;
   close: () => void;
   saved: () => void;
+  navigate: (shop: ObjectItem) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [shop, pick] = useState(initial);
@@ -36,6 +40,16 @@ export default function ShopEditor({
   const [data, set] = useState<Profile>();
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
+  const [info, showInfo] = useState(false);
+  const [original, remember] = useState<Profile>();
+  const dirty =
+    data?.instagram !== original?.instagram ||
+    data?.whatsapp !== original?.whatsapp ||
+    (data?.category ?? shop?.categoryId) !==
+      (original?.category ?? shop?.categoryId);
+  const canLeave = () =>
+    !dirty || window.confirm("Descartar alterações não salvas?");
+  const meta = STORE_TYPE_META[shop?.type ?? "loja"] || STORE_TYPE_META.loja;
   useEffect(() => {
     const d = dialog.current!;
     d.showModal();
@@ -45,10 +59,15 @@ export default function ShopEditor({
     let live = true;
     fail("");
     set(undefined);
+    remember(undefined);
+    showInfo(false);
     if (shop)
       api<Profile>("profile", { id: shop.id, brand: shop.brand || shop.name })
         .then((p) => {
-          if (live) set(p);
+          if (live) {
+            set(p);
+            remember(p);
+          }
         })
         .catch((e) => {
           if (live) fail(e.message);
@@ -72,18 +91,25 @@ export default function ShopEditor({
       aria-label="Cadastro de lojas"
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        if (info) showInfo(false);
+        else if (!busy && canLeave()) close();
       }}
       className="m-auto w-[94vw] max-w-lg max-h-[92dvh] rounded-2xl text-slate-800 shadow-xl backdrop:bg-slate-950/50"
     >
       <header className="sticky top-0 bg-white flex items-center justify-between px-5 py-2 border-b">
         <h2 className="font-bold text-lg">
-          {shop ? "Editar estabelecimento" : "Encontrar estabelecimento"}
+          {info
+            ? "Informações do local"
+            : shop
+              ? "Editar estabelecimento"
+              : "Encontrar estabelecimento"}
         </h2>
         <button
           className="p-3 text-emerald-800 font-bold"
           disabled={busy}
-          onClick={close}
+          onClick={() => {
+            if (canLeave()) close();
+          }}
         >
           Fechar
         </button>
@@ -127,19 +153,67 @@ export default function ShopEditor({
           </>
         ) : (
           <>
-            <button
-              disabled={busy}
-              className="text-emerald-800 pb-3"
-              onClick={() => pick(undefined)}
-            >
-              ← Escolher outro local
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-sm">
+              <button
+                disabled={busy}
+                className="text-emerald-800 min-h-11"
+                onClick={() => {
+                  if (canLeave()) pick(undefined);
+                }}
+              >
+                ← Outro local
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => showInfo(!info)}
+                className="flex items-center gap-1 rounded-lg px-2 min-h-11 font-semibold bg-blue-50 text-blue-800"
+              >
+                <FiInfo aria-hidden />
+                {info ? "Voltar à edição" : "Ver informações"}
+              </button>
+            </div>
             <h3 className="font-bold text-lg">{shop.name}</h3>
             <p className="text-sm text-slate-600 mb-4">
               {sector(shop)} · {shop.desc}
             </p>
-            {!data && !error && <p>Carregando cadastro…</p>}
-            {data && (
+            {info && (
+              <div className="grid gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <strong>
+                    {categories.find(
+                      (c) => c.id === (original?.category ?? shop.categoryId),
+                    )?.name || "Local"}
+                  </strong>
+                  <span
+                    className={`rounded border px-2 py-1 ${meta.badgeClass}`}
+                  >
+                    {meta.icon} {meta.label}
+                  </span>
+                </div>
+                {shop.x !== undefined && shop.y !== undefined && (
+                  <p className="text-sm text-slate-600">
+                    Posição: ({shop.x}, {shop.y}) • {shop.width ?? 75}×
+                    {shop.height ?? 70}px
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="flex justify-center items-center gap-2 rounded-lg py-3 bg-blue-600 font-bold text-white"
+                  onClick={() => {
+                    if (canLeave()) {
+                      close();
+                      navigate(shop);
+                    }
+                  }}
+                >
+                  <FiNavigation aria-hidden />
+                  Traçar Rota
+                </button>
+              </div>
+            )}
+            {!info && !data && !error && <p>Carregando cadastro…</p>}
+            {!info && data && (
               <form
                 className="grid gap-4"
                 onSubmit={async (e) => {
@@ -228,7 +302,9 @@ export default function ShopEditor({
                   />
                 </label>
                 <p className="text-sm text-slate-600">
-                  Ao salvar, os visitantes poderão usar os contatos preenchidos. Apague um contato para remover o botão. Só o administrador pode editar.
+                  Ao salvar, os visitantes poderão usar os contatos preenchidos.
+                  Apague um contato para remover o botão. Só o administrador
+                  pode editar.
                 </p>
                 <button
                   disabled={busy}
