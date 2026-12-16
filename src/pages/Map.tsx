@@ -23,6 +23,7 @@ import IndoorMapWrapper from "@/components/IndoorMapWrapper";
 import MobileRouteDetails from "@/components/MobileRouteDetails";
 import Toolbar from "@/components/Toolbar";
 import Sidebar from "@/components/Sidebar";
+import ShopEditor from "@/components/ShopEditor";
 import ConfigModal from "@/components/ConfigModal/ConfigModal";
 import db from "@/assets/db.json";
 import { graph } from "@/algorithms/dijkstra";
@@ -194,7 +195,8 @@ function Map() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSector = normalizeSector(searchParams.get("sector") || "verde");
   const rawPosition = searchParams.get("position");
-  const {isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
+  const [editor,setEditor]=useState<{initial?:ObjectItem}|null>(null);
+  const {shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
   const [storeList, setStoreList] = useState<ObjectItem[]>(loadStores);
   const [showOccupancy,setShowOccupancy] = useState(false);
   const imported = useMemo(() => surveyStores(survey.names, catalog, storeList), [survey.names, storeList]);
@@ -241,9 +243,10 @@ function Map() {
     return [...storeList, ...imported].map((o) => ({
       ...o,
       sectorId: normalizeSector(o.sectorId),
-      categoryName: catMap.get(o.categoryId) || "",
+      categoryId: shopCategories?.[o.id] ?? o.categoryId,
+      categoryName: shopCategories ? catMap.get(shopCategories[o.id] ?? o.categoryId) || "" : "",
     }));
-  }, [storeList, imported, categories]);
+  }, [storeList, imported, categories, shopCategories]);
 
   // Dados filtrados apenas para o setor ativo
   const objects = useMemo(
@@ -300,6 +303,7 @@ function Map() {
 
   useEffect(() => {
     if (!isAdmin) {
+      setEditor(null);
       setShowOccupancy(false);
       setIsConfigModalOpen(false);
       setIsDemarcating(false);
@@ -909,7 +913,7 @@ function Map() {
               isDesktop ? "-ml-80 lg:ml-0" : ""
             } flex-col md:p-6 p-2 transition-all duration-150 ease-in overflow-hidden`}
           >
-            <Toolbar onImport={openImport} onOccupancy={()=>setShowOccupancy(true)} />
+            <Toolbar onShop={()=>setEditor({initial:objects.find(o=>o.name===navigation.end)})} onImport={openImport} onOccupancy={()=>setShowOccupancy(true)} />
             {isAdmin && showOccupancy && (
               <Suspense fallback={<span>Carregando ocupação…</span>}>
                 <OccupancyDialog catalog={catalog} manual={storeList} names={survey.names}
@@ -928,7 +932,8 @@ function Map() {
           </main>
           {navigation.end && isMobile && <MobileRouteDetails />}
         </div>
-        {isAdmin && <ConfigModal />}
+        {isAdmin && <ConfigModal onShop={id=>{setIsConfigModalOpen(false);setEditor({initial:allObjects.find(o=>o.id===id)})}} />}
+        {isAdmin && editor && <ShopEditor initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar a categoria."))} />}
         {!isAdmin && loginOpen && <AdminLogin setup={setup} login={login} close={closeLogin} />}
       </NavigationContext.Provider>
     </MapDataContext.Provider>

@@ -1,3 +1,4 @@
+import ShopContacts from "./ShopContacts";
 import { useRouteDetails } from "@/hooks/useRouteDetails";
 import { SECTOR_META_MAP } from "@/utils/types";
 import { FaX } from "react-icons/fa6";
@@ -19,7 +20,7 @@ function DesktopRouteDetails() {
     : null;
 
   return (
-    <div className="md:w-fit md:visible invisible hidden md:flex flex-row max-w-full">
+    <div className="md:w-fit md:visible invisible hidden md:flex flex-col max-w-full rounded-lg bg-white">
       <div className="flex flex-inline items-center rounded w-full bg-white border border-blue-100 navigation-info-pulse shadow-sm">
         <div className="w-12 h-12 center flex-none rounded-l text-blue-500 text-xl">
           <TbRoute />
@@ -65,6 +66,7 @@ function DesktopRouteDetails() {
           </button>
         </div>
       </div>
+      <ShopContacts shop={pendingCrossSectorRoute?.finalDestinationObject ?? object} />
     </div>
   );
 }

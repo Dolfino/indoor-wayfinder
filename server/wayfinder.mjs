@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { profiles } from "./profiles.mjs";
 import { occupancy } from "./occupancy.mjs";
 
 const derive = promisify(scrypt);
@@ -46,6 +47,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
   db.prepare("INSERT OR IGNORE INTO revisions SELECT 0,?,0,'' WHERE NOT EXISTS (SELECT 1 FROM revisions)")
     .run(JSON.stringify(initial));
   const attendance = occupancy(db);
+  const shops = profiles(db);
   const activation = join(directory, "ativacao.txt");
   const account = () => db.prepare("SELECT * FROM admin WHERE id=1").get();
   if (!account()) {
@@ -164,11 +166,16 @@ export function wayfinder({ directory, origin, initial = {} }) {
         if (action === "session") return send(authenticated ? 200 : 401);
         if (action === "history")
           return authenticated ? send(200, history()) : send(401);
+        if (action === "contact") {
+          const params = new URL(req.url, origin).searchParams;
+          return send(200, shops.contact(params.get("id"), params.get("brand"), latest));
+        }
         if (action !== "state") return send(404);
         const current = latest();
         return send(200, {
           version: current.version,
           names: JSON.parse(current.names),
+          ...(authenticated ? { categories: shops.categories(JSON.parse(current.names)) } : {}),
           admin: authenticated,
           setup: !account(),
         });
@@ -234,6 +241,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
         return send(200);
       }
       if (!sessions.has(id)) return send(401);
+      if (action === "profile") return shops.handle(body, latest, send);
       if (action === "occupancy") return send(attendance.save(body));
       if (!["publish", "restore"].includes(action)) return send(404);
       return send(publish(body, action === "restore"));

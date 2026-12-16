@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import type { Names, Survey } from "./survey";
 
-type State = { admin: boolean; setup: boolean; version: number; names: Names };
+type State = { categories?: Record<string,string>; admin: boolean; setup: boolean; version: number; names: Names };
 export async function api<T>(route: string, body?: unknown): Promise<T> {
   const response = await fetch("/api/wayfinder/" + route, {
     cache: "no-store",
@@ -25,6 +25,7 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
           ? "Senha ou código inválido."
           : "Sessão expirada. Entre novamente.",
       );
+    if (response.status === 409 && route==="profile") throw Error("Cadastro atualizado em outro aparelho. Feche e reabra a loja.");
     if (response.status === 409)
       throw Error(
         "O mapa foi alterado. Feche e reabra a importação para comparar novamente.",
@@ -38,6 +39,7 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
   return response.json();
 }
 export function useSharedSurvey(param: string | null) {
+  const [shopCategories,setShopCategories]=useState<Record<string,string>>({});
   const [isAdmin, setAdmin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [setup, setSetup] = useState(false);
@@ -55,6 +57,7 @@ export function useSharedSurvey(param: string | null) {
       const state = await api<State>("state");
       if (n !== seq.current) return;
       setSetup(state.setup);
+      setShopCategories(prev=>JSON.stringify(prev)===JSON.stringify(state.categories??{})?prev:state.categories??{});
       setAdmin(state.admin);
       if (!state.admin) setShowSurvey(false);
       if (state.admin) setLoginOpen(false);
@@ -154,6 +157,7 @@ export function useSharedSurvey(param: string | null) {
   }
   return {
     isAdmin,
+    shopCategories: isAdmin ? shopCategories : undefined, refresh,
     toggleAdmin,
     loginOpen,
     setup,

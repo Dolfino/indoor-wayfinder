@@ -1,3 +1,4 @@
+import ShopContacts from "./ShopContacts";
 import { useRouteDetails } from "@/hooks/useRouteDetails";
 import { SECTOR_META_MAP } from "@/utils/types";
 import { FaX } from "react-icons/fa6";
@@ -61,6 +62,7 @@ function MobileRouteDetails() {
           </button>
         )}
       </div>
+      <ShopContacts shop={pendingCrossSectorRoute?.finalDestinationObject ?? object} />
     </div>
   );
 }

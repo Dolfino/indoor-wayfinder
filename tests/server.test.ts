@@ -68,6 +68,29 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   assert.equal(login.status, 200);
   assert.ok(!existsSync(file));
   const cookie = login.headers.get("set-cookie").split(";")[0];
+  const profile={id:"cf-custom-1793379571338",brand:"Farmácia",version:0,instagram:"teste_privado",whatsapp:"+5585999999999",category:"cat-fem"};
+  assert.equal((await request("profile",profile)).status,401);
+  assert.equal((await request("profile",{...profile,instagram:"bad link"},cookie)).status,400);
+  assert.equal((await request("profile",profile,cookie)).status,200);
+  assert.equal((await request("profile",profile,cookie)).status,409);
+  const saved=await (await request("profile",{id:profile.id,brand:profile.brand},cookie)).json();
+  assert.equal(saved.instagram,profile.instagram);
+  const route="contact?"+new URLSearchParams({id:profile.id,brand:profile.brand});
+  assert.deepEqual(await (await request(route)).json(),{});
+  const update={...profile,version:1,publishContacts:true};
+  assert.equal((await request("profile",update)).status,401);
+  assert.equal((await request("profile",update,cookie)).status,200);
+  assert.deepEqual(await (await request(route)).json(),{instagram:profile.instagram,whatsapp:profile.whatsapp});
+  assert.deepEqual(await (await request(route+"X")).json(),{});
+  assert.equal((await request("profile",{...update,version:2,instagram:""},cookie)).status,200);
+  assert.deepEqual(await (await request(route)).json(),{instagram:"",whatsapp:profile.whatsapp});
+  const publicData=await (await request("state")).json();
+  assert.ok(!Object.hasOwn(publicData, "categories"));
+  assert.equal((await request("profile", {id:profile.id,brand:profile.brand})).status,401);
+  const adminData=await (await request("state",undefined,cookie)).json();
+  assert.equal(adminData.categories[profile.id],profile.category);
+  assert.ok(!JSON.stringify(publicData).includes(profile.instagram));
+  assert.ok(!JSON.stringify(publicData).includes(profile.whatsapp));
   assert.equal(
     (
       await request(
@@ -127,5 +150,8 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
     setup: false,
     admin: false,
   });
-  assert.equal((await request("login", { password })).status, 200);
+  const again = await request("login", { password });
+  assert.equal(again.status, 200);
+  const restored = await (await request("state", undefined, again.headers.get("set-cookie").split(";")[0])).json();
+  assert.equal(restored.categories[profile.id],profile.category);
 });

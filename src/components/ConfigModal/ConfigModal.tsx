@@ -34,7 +34,7 @@ import { toast } from "react-toastify";
 
 type ActiveTab = "list" | "form" | "points" | "point-form" | "corridors";
 
-function ConfigModal() {
+function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
   const {
     activeSector,
     setActiveSector,
@@ -733,6 +733,7 @@ function ConfigModal() {
           {/* 2. ABA FORMULÁRIO DE LOJA */}
           {activeTab === "form" && (
             <form onSubmit={handleSaveStore} className="flex flex-col gap-5 max-w-2xl mx-auto bg-white p-6 rounded-2xl border border-gray-200 shadow-sm">
+              {formId && <button type="button" className="rounded-lg p-3 bg-emerald-800 font-semibold text-white" onClick={()=>onShop(formId)}>Editar categoria, Instagram e WhatsApp</button>}
               <div className="flex items-center justify-between border-b pb-3">
                 <h3 className="text-base font-bold text-gray-900">
                   {formId ? `Editar Local: "${formName}"` : "Cadastrar Novo Local / Box / Quiosque"}

@@ -13,7 +13,7 @@ import SearchBar from "./SearchBar";
 import { FiSettings, FiGitCommit } from "react-icons/fi";
 import Tooltip from "./ui/Tooltip";
 
-function Toolbar({ onImport, onOccupancy }: { onImport: () => void; onOccupancy: () => void }) {
+function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport: () => void; onOccupancy: () => void }) {
   const { navigation, setIsEditMode } = useContext(
     NavigationContext
   ) as NavigationContextType;
@@ -53,6 +53,7 @@ function Toolbar({ onImport, onOccupancy }: { onImport: () => void; onOccupancy:
 
       {isAdmin && (
         <>
+          <button type="button" onClick={onShop} className="h-12 rounded bg-emerald-800 px-3 text-white font-bold">Editar loja</button>
           <button type="button" onClick={onImport}
             className="h-12 rounded bg-emerald-700 hover:bg-emerald-800 px-3 text-white font-semibold text-sm shadow-sm">
             Importar Excel
