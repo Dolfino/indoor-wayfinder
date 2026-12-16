@@ -4,7 +4,6 @@ import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import Map from "./pages/Map";
 
-import { Analytics } from "@vercel/analytics/react";
 import Loading from "./pages/Loading";
 
 function App() {
@@ -15,7 +14,6 @@ function App() {
           <Route path="/:postion?" element={<Map />} />
         </Routes>
         <ToastContainer position="bottom-left" closeOnClick autoClose={2500} />
-        <Analytics />
       </div>
     </Suspense>
   );

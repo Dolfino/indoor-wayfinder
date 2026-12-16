@@ -10,7 +10,7 @@ import { isDesktop } from "react-device-detect";
 import EditPositionButton from "./EditPositionButton";
 import DesktopRouteDetails from "./DesktopRouteDetails";
 import SearchBar from "./SearchBar";
-import { FiSettings, FiGitCommit } from "react-icons/fi";
+import { FiSettings, FiGitCommit, FiLock } from "react-icons/fi";
 import Tooltip from "./ui/Tooltip";
 
 function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport: () => void; onOccupancy: () => void }) {
@@ -50,6 +50,23 @@ function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport:
       </Tooltip>
 
       <EditPositionButton />
+
+      {!isAdmin && (
+        <button
+          type="button"
+          aria-label="Admin — acesso administrativo"
+          className="h-12 inline-flex items-center justify-center gap-1 rounded border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
+          onClick={() => {
+            if (window.self === window.top) return toggleAdmin();
+            // Open the login first-party so browsers can use the secure session cookie.
+            const url = new URL(window.location.href);
+            url.searchParams.set("admin", "1");
+            window.open(url.href, "_blank", "noopener,noreferrer");
+          }}
+        >
+          <FiLock aria-hidden="true" /> Admin
+        </button>
+      )}
 
       {isAdmin && (
         <>
