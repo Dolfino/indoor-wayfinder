@@ -381,7 +381,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
       selectedTypeFilter === "todos" || obj.type === selectedTypeFilter;
     const matchesCategory =
       selectedCategoryFilter === "todas" ||
-      obj.categoryId === selectedCategoryFilter;
+      obj.categoryId === selectedCategoryFilter || !!obj.categoryIds?.includes(selectedCategoryFilter);
     return matchesSearch && matchesType && matchesCategory;
   });
 

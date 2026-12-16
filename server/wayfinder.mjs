@@ -47,7 +47,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
   db.prepare("INSERT OR IGNORE INTO revisions SELECT 0,?,0,'' WHERE NOT EXISTS (SELECT 1 FROM revisions)")
     .run(JSON.stringify(initial));
   const attendance = occupancy(db);
-  const shops = profiles(db);
+  const shops = profiles(db, catalog);
   const activation = join(directory, "ativacao.txt");
   const account = () => db.prepare("SELECT * FROM admin WHERE id=1").get();
   if (!account()) {
@@ -175,7 +175,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
         return send(200, {
           version: current.version,
           names: JSON.parse(current.names),
-          ...(authenticated ? { categories: shops.categories(JSON.parse(current.names)) } : {}),
+          ...(authenticated ? { options: shops.options(), categories: shops.categories(JSON.parse(current.names)) } : {}),
           admin: authenticated,
           setup: !account(),
         });
@@ -241,6 +241,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
         return send(200);
       }
       if (!sessions.has(id)) return send(401);
+      if (action === "category") return shops.manage(body, latest, send);
       if (action === "profile") return shops.handle(body, latest, send);
       if (action === "occupancy") return send(attendance.save(body));
       if (!["publish", "restore"].includes(action)) return send(404);

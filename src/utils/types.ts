@@ -147,6 +147,7 @@ export interface ObjectItem {
   name: string;
   desc: string;
   categoryId: string;
+  categoryIds?: string[];
   categoryName?: string;
   type?: StoreType;
   sectorId?: SectorId;

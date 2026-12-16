@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import type { Names, Survey } from "./survey";
 
-type State = { categories?: Record<string,string>; admin: boolean; setup: boolean; version: number; names: Names };
+import type { Category } from "./types";
+type State = { options?: Category[]; categories?: Record<string,string>; admin: boolean; setup: boolean; version: number; names: Names };
 export async function api<T>(route: string, body?: unknown): Promise<T> {
   const response = await fetch("/api/wayfinder/" + route, {
     cache: "no-store",
@@ -25,6 +26,7 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
           ? "Senha ou código inválido."
           : "Sessão expirada. Entre novamente.",
       );
+    if (route==="category") throw Error(response.status===423?"Categoria em uso. Remova os vínculos antes de excluir.":response.status===422?"Já existe uma categoria com esse nome.":response.status===409?"Lista alterada. Reabra as categorias.":"Confira o nome da categoria.");
     if (response.status === 409 && route==="profile") throw Error("Cadastro atualizado em outro aparelho. Feche e reabra a loja.");
     if (response.status === 409)
       throw Error(
@@ -39,6 +41,7 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
   return response.json();
 }
 export function useSharedSurvey(param: string | null) {
+  const [options,setOptions]=useState<Category[]>();
   const [shopCategories,setShopCategories]=useState<Record<string,string>>({});
   const [isAdmin, setAdmin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -57,6 +60,7 @@ export function useSharedSurvey(param: string | null) {
       const state = await api<State>("state");
       if (n !== seq.current) return;
       setSetup(state.setup);
+      setOptions(prev=>JSON.stringify(prev)===JSON.stringify(state.options)?prev:state.options);
       setShopCategories(prev=>JSON.stringify(prev)===JSON.stringify(state.categories??{})?prev:state.categories??{});
       setAdmin(state.admin);
       if (!state.admin) setShowSurvey(false);
@@ -157,6 +161,7 @@ export function useSharedSurvey(param: string | null) {
   }
   return {
     isAdmin,
+    options: isAdmin ? options : undefined, setOptions,
     shopCategories: isAdmin ? shopCategories : undefined, refresh,
     toggleAdmin,
     loginOpen,

@@ -1,3 +1,4 @@
+import CategoryPicker from "./CategoryPicker";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { api } from "@/utils/useSharedSurvey";
@@ -21,6 +22,7 @@ const input =
 export default function ShopEditor({
   stores,
   categories,
+  updateOptions,
   initial,
   close,
   saved,
@@ -28,6 +30,7 @@ export default function ShopEditor({
 }: {
   stores: ObjectItem[];
   categories: Category[];
+  updateOptions: (options:Category[])=>void;
   initial?: ObjectItem;
   close: () => void;
   saved: () => void;
@@ -181,9 +184,7 @@ export default function ShopEditor({
               <div className="grid gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <strong>
-                    {categories.find(
-                      (c) => c.id === (original?.category ?? shop.categoryId),
-                    )?.name || "Local"}
+                    {categories.filter(c=>(original?.category ?? shop.categoryId).split(",").includes(c.id)).map(c=>c.name).join(", ") || "Local"}
                   </strong>
                   <span
                     className={`rounded border px-2 py-1 ${meta.badgeClass}`}
@@ -264,21 +265,7 @@ export default function ShopEditor({
                   }
                 }}
               >
-                <label className="font-semibold">
-                  Categoria
-                  <select
-                    className={input}
-                    value={data.category ?? shop.categoryId}
-                    onChange={(e) => set({ ...data, category: e.target.value })}
-                  >
-                    <option value="">Sem categoria</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <CategoryPicker options={categories} update={updateOptions} value={data.category ?? shop.categoryId} change={category=>set({...data,category})}/>
                 <label className="font-semibold">
                   Instagram
                   <input

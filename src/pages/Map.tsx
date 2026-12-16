@@ -196,7 +196,7 @@ function Map() {
   const initialSector = normalizeSector(searchParams.get("sector") || "verde");
   const rawPosition = searchParams.get("position");
   const [editor,setEditor]=useState<{initial?:ObjectItem}|null>(null);
-  const {shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
+  const {options,setOptions,shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
   const [storeList, setStoreList] = useState<ObjectItem[]>(loadStores);
   const [showOccupancy,setShowOccupancy] = useState(false);
   const imported = useMemo(() => surveyStores(survey.names, catalog, storeList), [survey.names, storeList]);
@@ -235,7 +235,7 @@ function Map() {
   const [pendingCrossSectorRoute, setPendingCrossSectorRoute] =
     useState<CrossSectorTransition | null>(null);
 
-  const categories: Category[] = db.categories;
+  const categories: Category[] = options ?? db.categories;
 
   // Enrich all objects with categoryName and normalized sectorId
   const allObjects = useMemo(() => {
@@ -243,8 +243,9 @@ function Map() {
     return [...storeList, ...imported].map((o) => ({
       ...o,
       sectorId: normalizeSector(o.sectorId),
-      categoryId: shopCategories?.[o.id] ?? o.categoryId,
-      categoryName: shopCategories ? catMap.get(shopCategories[o.id] ?? o.categoryId) || "" : "",
+      categoryIds: (shopCategories?.[o.id] ?? o.categoryId).split(",").filter(Boolean),
+      categoryId: (shopCategories?.[o.id] ?? o.categoryId).split(",")[0],
+      categoryName: shopCategories ? (shopCategories[o.id] ?? o.categoryId).split(",").map(id=>catMap.get(id)).filter(Boolean).join(", ") : "",
     }));
   }, [storeList, imported, categories, shopCategories]);
 
@@ -933,7 +934,7 @@ function Map() {
           {navigation.end && isMobile && <MobileRouteDetails />}
         </div>
         {isAdmin && <ConfigModal onShop={id=>{setIsConfigModalOpen(false);setEditor({initial:allObjects.find(o=>o.id===id)})}} />}
-        {isAdmin && editor && <ShopEditor navigate={navigateToStoreAcrossSectors} initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar a categoria."))} />}
+        {isAdmin && editor && <ShopEditor updateOptions={setOptions} navigate={navigateToStoreAcrossSectors} initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar a categoria."))} />}
         {!isAdmin && loginOpen && <AdminLogin setup={setup} login={login} close={closeLogin} />}
       </NavigationContext.Provider>
     </MapDataContext.Provider>
