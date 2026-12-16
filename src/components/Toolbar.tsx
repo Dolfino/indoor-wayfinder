@@ -55,7 +55,8 @@ function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport:
         <button
           type="button"
           aria-label="Admin — acesso administrativo"
-          className="h-12 inline-flex items-center justify-center gap-1 rounded border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
+          title="Acesso administrativo"
+          className="h-12 w-12 inline-flex items-center justify-center rounded border border-slate-300 bg-white text-slate-800 shadow-sm hover:bg-slate-50"
           onClick={() => {
             if (window.self === window.top) return toggleAdmin();
             // Open the login first-party so browsers can use the secure session cookie.
@@ -64,7 +65,7 @@ function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport:
             window.open(url.href, "_blank", "noopener,noreferrer");
           }}
         >
-          <FiLock aria-hidden="true" /> Admin
+          <FiLock aria-hidden="true" size={19} />
         </button>
       )}
 

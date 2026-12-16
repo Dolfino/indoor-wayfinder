@@ -927,7 +927,7 @@ function Map() {
               </Suspense>
             )}
             <div className="center flex-1 min-h-0 w-full overflow-hidden rounded-xl shadow-sm bg-white">
-              <IndoorMapWrapper />
+              <IndoorMapWrapper onEditShop={initial => setEditor({ initial })} />
             </div>
           </main>
           {navigation.end && isMobile && <MobileRouteDetails />}

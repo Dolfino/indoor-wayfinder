@@ -16,7 +16,7 @@ import { toast } from "react-toastify";
 import { FiX, FiCheckCircle, FiMapPin, FiArrowRight } from "react-icons/fi";
 import { adminOnly } from "@/utils/adminAccess";
 
-function IndoorMapWrapper() {
+function IndoorMapWrapper({ onEditShop }: { onEditShop: (store: ObjectItem) => void }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [object, setObject] = useState<ObjectItem>({} as ObjectItem);
   const positionRadius = isMobile ? 18 : 14;
@@ -46,6 +46,10 @@ function IndoorMapWrapper() {
     if (isDemarcating || isAddingPoint || isDrawingCorridor) return;
     if (!isEditMode) {
       if (store?.id) {
+        if (isAdmin && !store.portalToSectorId && ["loja", "box", "quiosque"].includes(store.type ?? "loja")) {
+          onEditShop(store);
+          return;
+        }
         setObject(store);
         setModalOpen(true);
       } else {
