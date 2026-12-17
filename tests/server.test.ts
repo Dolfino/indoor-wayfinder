@@ -9,6 +9,54 @@ import { once } from "node:events";
 import { wayfinder } from "../server/wayfinder.mjs";
 import { surveyStores } from "../src/utils/survey.ts";
 
+test("Boxes vizinhos compartilham a ficha, com separação, proteção e reversão", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "mall-boxes-"));
+  const origin = "http://127.0.0.1:4186";
+  const initial = JSON.parse(readFileSync(new URL("../server/initial.json",import.meta.url),"utf8"));
+  const server = wayfinder({directory, origin, initial}).listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(async () => {
+    server.close();
+    await once(server,"close");
+    rmSync(directory,{recursive:true,force:true});
+  });
+  const url = "http://127.0.0.1:"+server.address().port+"/api/wayfinder/";
+  let cookie = "";
+  const post = (route,body) => fetch(url+route,{method:"POST",headers:{origin,cookie,"content-type":"application/json"},body:JSON.stringify(body)});
+  const state = async () => (await fetch(url+"state")).json();
+  const left = "verde:RDRJM1279", right = "verde:RSNJG1280";
+  const create = {id:"luc-verde-RDRJM1279",brand:"Modelo",displayName:"Modelo",version:0,mapVersion:0,
+    boxKeys:[left,right],category:"",instagram:"modelo",whatsapp:"",publishContacts:true};
+  assert.equal((await post("profile",create)).status,401);
+  const login = await post("login",{password:randomUUID(),code:readFileSync(join(directory,"ativacao.txt"),"utf8")});
+  cookie = login.headers.get("set-cookie").split(";")[0];
+  const save = async changes => (await post("profile",{...create,...changes})).status;
+  assert.equal(await save({boxKeys:[left,left]}),400);
+  assert.equal(await save({boxKeys:[left,"verde:ADDCX1107"]}),422);
+  assert.equal(await save({boxKeys:[left,"verde:RDRJM1275"]}),423);
+  assert.equal(await save({instagram:"invalid username"}),400);
+  assert.equal((await state()).version,0);
+  assert.equal(await save({}),200);
+  assert.equal(await save({}),409);
+  const joined = await state();
+  assert.equal(joined.links[right],left);
+  assert.equal(joined.names[right],"Modelo");
+  assert.equal(joined.names["verde:RDRJM1275"],"AERO GIRL");
+  assert.equal(await save({boxKeys:[left],mapVersion:1,version:1}),200);
+  assert.equal((await state()).names[right],undefined);
+  const other = {id:"luc-verde-RSNJG1280",boxKeys:[right],brand:"Outra",displayName:"Outra",mapVersion:2};
+  assert.equal(await save(other),200);
+  assert.equal(await save({version:2,mapVersion:3}),423);
+  assert.equal((await state()).names[right],"Outra");
+  assert.equal(await save({...other,mapVersion:3,version:1,instagram:""}),200);
+  assert.equal(await save({version:2,mapVersion:3}),200);
+  assert.equal((await state()).links[right],left);
+  assert.equal((await post("restore",{version:4,restore:4})).status,200);
+  const restored = await state();
+  assert.equal(restored.links[right],right);
+  assert.equal(restored.names[right],"Outra");
+});
+
 test("Corrige os quatro boxes da Aero Girl uma vez e mantém os dois S/P sem marca", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "mall-verde-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -106,6 +154,9 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   assert.ok(!existsSync(file));
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const profile={id:"cf-custom-1793379571338",brand:"Farmácia",version:0,instagram:"teste_privado",whatsapp:"+5585999999999",category:"cat-fem"};
+  for (const displayName of ["   ", "A".repeat(101), 42]) {
+    assert.equal((await request("profile",{...profile,displayName},cookie)).status,400);
+  }
   assert.equal((await request("profile",profile)).status,401);
   assert.equal((await request("profile",{...profile,instagram:"bad link"},cookie)).status,400);
   assert.equal((await request("profile",profile,cookie)).status,200);
@@ -152,9 +203,11 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   assert.deepEqual(await (await request(gallery)).json(),[]);
   assert.equal((await request("photo/"+keys[0])).status,404);
   assert.equal((await request("photo/"+keys[0],undefined,cookie)).status,200);
-  const publish={...album,photos:keys,publishPhotos:true,version:5};
+  const publish={...album,photos:keys,publishPhotos:true,version:5,displayName:" Farmácia   Central "};
   assert.equal((await request("profile",publish)).status,401);
   assert.equal((await request("profile",publish,cookie)).status,200);
+  assert.equal((await (await request("state")).json()).displayNames[profile.id],"Farmácia Central");
+  assert.deepEqual(await (await request(route)).json(),{instagram:profile.instagram,whatsapp:profile.whatsapp});
   assert.deepEqual(await (await request(gallery)).json(),keys);
   const fileResponse=await request("photo/"+keys[0]);
   assert.equal(fileResponse.headers.get("content-type"),"image/webp");
@@ -220,6 +273,8 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   await start();
   const state = await (await request("state")).json();
   assert.deepEqual(state, {
+    displayNames: { [profile.id]: "Farmácia Central" },
+    links: {},
     version: 8,
     names: { "verde:ADDCX1107": "Marca1" },
     setup: false,

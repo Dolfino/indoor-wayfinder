@@ -44,6 +44,10 @@ export function profiles(db, catalog) {
     "SELECT version FROM published_contacts WHERE id=?",
   );
   const lookup = db.prepare("SELECT * FROM profiles WHERE id=?");
+  // Keep the survey brand as the identity for photos, contacts and later imports.
+  db.exec("CREATE TABLE IF NOT EXISTS shop_names(id TEXT PRIMARY KEY, brand TEXT NOT NULL, name TEXT NOT NULL)");
+  const displayName = db.prepare("SELECT name FROM shop_names WHERE id=? AND brand=?");
+  const renamed = db.prepare("SELECT id,brand,name FROM shop_names");
   const list = db.prepare("SELECT id, brand, category FROM profiles");
   const upsert = db.prepare(
     "INSERT INTO profiles VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET brand=excluded.brand, category=excluded.category, instagram=excluded.instagram, whatsapp=excluded.whatsapp, version=excluded.version",
@@ -58,6 +62,11 @@ export function profiles(db, catalog) {
   return {
     gallery,
     options,
+    displayNames(names) {
+      return Object.fromEntries(renamed.all()
+        .filter(r => brandOf(r.id, names) === r.brand)
+        .map(r => [r.id, r.name]));
+    },
     manage(body, latest, send) {
       const { action, id, previous } = body;
       const name =
@@ -146,12 +155,17 @@ export function profiles(db, catalog) {
           .map((r) => [r.id, r.category]),
       );
     },
-    handle(body, latest, send, images) {
+    handle(body, latest, send, images, assignBoxes) {
       const { id, brand, category, instagram, whatsapp, version } = body;
       if (typeof id !== "string" || !brand || typeof brand !== "string")
         return send(400);
       db.exec("BEGIN IMMEDIATE");
       try {
+        if (body.boxKeys !== undefined) {
+          if (!Number.isSafeInteger(version)) return send(400);
+          const status = assignBoxes(body);
+          if (status !== 200) return send(status);
+        }
         if (brandOf(id, JSON.parse(latest().names)) !== brand) return send(409);
         const row = lookup.get(id);
         const current = row?.version ?? 0;
@@ -159,10 +173,17 @@ export function profiles(db, catalog) {
           return send(
             200,
             row?.brand === brand
-              ? {...row,...gallery.fields(id,brand)}
+              ? {...row,displayName:displayName.get(id,brand)?.name ?? brand,...gallery.fields(id,brand)}
               : { version: current, instagram: "", whatsapp: "" },
           );
         if (version !== current) return send(409);
+        if (body.displayName !== undefined) {
+          if (typeof body.displayName !== "string") return send(400);
+          const name = body.displayName.trim().replace(/\s+/gu, " ");
+          if (!name || name.length > 100 || /[\p{Cc}\p{Cf}]/u.test(name)) return send(400);
+          if (name === brand) db.prepare("DELETE FROM shop_names WHERE id=?").run(id);
+          else db.prepare("INSERT OR REPLACE INTO shop_names VALUES (?,?,?)").run(id, brand, name);
+        }
         const valid = new Set(options().map((c) => c.id));
         const ids =
           typeof category === "string" && category ? category.split(",") : [];

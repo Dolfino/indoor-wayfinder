@@ -3,7 +3,7 @@ import { toast } from "react-toastify";
 import type { Names, Survey } from "./survey";
 
 import type { Category } from "./types";
-type State = { options?: Category[]; categories?: Record<string,string>; admin: boolean; setup: boolean; version: number; names: Names };
+type State = { links?: Names; displayNames?: Names; options?: Category[]; categories?: Record<string,string>; admin: boolean; setup: boolean; version: number; names: Names };
 export async function api<T>(route: string, body?: unknown): Promise<T> {
   const response = await fetch("/api/wayfinder/" + route, {
     cache: "no-store",
@@ -28,6 +28,8 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
       );
     if (route==="category") throw Error(response.status===423?"Categoria em uso. Remova os vínculos antes de excluir.":response.status===422?"Já existe uma categoria com esse nome.":response.status===409?"Lista alterada. Reabra as categorias.":"Confira o nome da categoria.");
     if (response.status === 409 && route==="profile") throw Error("Cadastro atualizado em outro aparelho. Feche e reabra a loja.");
+    if (response.status === 423 && route==="profile") throw Error("A outra ficha tem dados cadastrados ou foi selecionada parcialmente. Abra a ficha que deseja preservar e confira os boxes.");
+    if (response.status === 422 && route==="profile") throw Error("Selecione boxes vizinhos, sem deixar espaços entre eles.");
     if (response.status === 409)
       throw Error(
         "O mapa foi alterado. Feche e reabra a importação para comparar novamente.",
@@ -43,6 +45,7 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
 export function useSharedSurvey(param: string | null) {
   const [options,setOptions]=useState<Category[]>();
   const [shopCategories,setShopCategories]=useState<Record<string,string>>({});
+  const [displayNames,setDisplayNames]=useState<Names>({});
   const [isAdmin, setAdmin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [setup, setSetup] = useState(false);
@@ -60,6 +63,7 @@ export function useSharedSurvey(param: string | null) {
       const state = await api<State>("state");
       if (n !== seq.current) return;
       setSetup(state.setup);
+      setDisplayNames(prev => JSON.stringify(prev) === JSON.stringify(state.displayNames ?? {}) ? prev : state.displayNames ?? {});
       setOptions(prev=>JSON.stringify(prev)===JSON.stringify(state.options)?prev:state.options);
       setShopCategories(prev=>JSON.stringify(prev)===JSON.stringify(state.categories??{})?prev:state.categories??{});
       setAdmin(state.admin);
@@ -70,6 +74,7 @@ export function useSharedSurvey(param: string | null) {
           ? prev
           : {
               names: state.names,
+              links: state.links,
               version: state.version,
               history: [],
             },
@@ -164,6 +169,7 @@ export function useSharedSurvey(param: string | null) {
     toast.success("Alterações publicadas no mapa compartilhado.");
   }
   return {
+    displayNames,
     isAdmin,
     options: isAdmin ? options : undefined, setOptions,
     shopCategories: isAdmin ? shopCategories : undefined, refresh,

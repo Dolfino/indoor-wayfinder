@@ -8,7 +8,7 @@ type Contact = { instagram?: string; whatsapp?: string };
 
 export default function ShopContacts({ shop, details = false }: { shop?: ObjectItem | null; details?: boolean }) {
   const route = shop && "contact?" + new URLSearchParams({
-    id: shop.id, brand: shop.brand || shop.name,
+    id: shop.id, brand: shop.sourceBrand || shop.brand || shop.name,
   });
   const [result, setResult] = useState<{route:string; contact:Contact}>();
   useEffect(() => {

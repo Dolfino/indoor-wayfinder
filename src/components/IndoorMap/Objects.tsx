@@ -31,7 +31,10 @@ function wrapText(text: string, maxChars: number): string[] {
 }
 
 function Objects({ handleObjectClick, className }: ObjectsProps) {
-  const { objects } = useContext(MapDataContext) as MapDataContextType;
+  const { objects: stores } = useContext(MapDataContext) as MapDataContextType;
+  // Draw each footprint separately, keeping a single searchable shop and route.
+  const objects: (ObjectItem & {owner?: ObjectItem})[] = stores.flatMap(store =>
+    store.parts?.map((part,i) => ({...store,...part,id:store.id+"-part-"+i,owner:store})) ?? [store]);
 
   return (
     <g id="Objects">
@@ -104,7 +107,7 @@ function Objects({ handleObjectClick, className }: ObjectsProps) {
             key={store.id}
             id={store.name}
             data-store-name={store.name}
-            onClick={() => handleObjectClick(store)}
+            onClick={() => handleObjectClick(store.owner ?? store)}
             className={`${className || ""} object-group transition-all object-${storeType}`}
           >
             {/* Tooltip nativo instantâneo ao passar o mouse */}

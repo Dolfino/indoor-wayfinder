@@ -2,7 +2,7 @@ import { useSharedSurvey } from "@/utils/useSharedSurvey";
 import AdminLogin from "@/components/AdminLogin";
 import { createContext, lazy, Suspense, useEffect, useMemo, useState } from "react";
 import luc from "@/assets/luc.json";
-import { surveyStores, type Catalog } from "@/utils/survey";
+import { conflicts, surveyStores, type Catalog } from "@/utils/survey";
 import { isDesktop, isMobile } from "react-device-detect";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -196,12 +196,21 @@ function Map() {
   const initialSector = normalizeSector(searchParams.get("sector") || "verde");
   const rawPosition = searchParams.get("position");
   const [editor,setEditor]=useState<{initial?:ObjectItem}|null>(null);
-  const {options,setOptions,shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
+  const {displayNames,options,setOptions,shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
   const [storeList, setStoreList] = useState<ObjectItem[]>(loadStores);
   const [showOccupancy,setShowOccupancy] = useState(false);
-  const imported = useMemo(() => surveyStores(survey.names, catalog, storeList), [survey.names, storeList]);
+  const imported = useMemo(() => surveyStores(survey.names, catalog, storeList, survey.links), [survey.names, survey.links, storeList]);
 
   const [isDemarcating, setIsDemarcating] = useState(false);
+  const available = useMemo<ObjectItem[]>(() => {
+    if (!isAdmin || survey.version < 0) return [];
+    return Object.entries(catalog).flatMap(([key,[street,kind,x,y,width,height]]) => {
+      if (kind !== "BOX" || survey.names[key] || conflicts(key,catalog,storeList)) return [];
+      const [sector,code] = key.split(":");
+      return [{id:"luc-"+sector+"-"+code, name:"", type:"box", unassigned:true,
+        desc:street+" · "+code, sectorId:sector as SectorId, categoryId:"", boxKeys:[key], x,y,width,height}];
+    });
+  }, [isAdmin,survey.version,survey.names,storeList]);
   const [demarcationDraft, setDemarcationDraft] = useState<DemarcationDraft | null>(null);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const [editingStore, setEditingStore] = useState<ObjectItem | null>(null);
@@ -238,16 +247,23 @@ function Map() {
   const categories: Category[] = options ?? db.categories;
 
   // Enrich all objects with categoryName and normalized sectorId
+  function namedStore(o: ObjectItem): ObjectItem {
+    const name = displayNames[o.id];
+    if (!name) return o;
+    return o.brand
+      ? { ...o, sourceBrand: o.brand, brand: name, name: name + o.name.slice(o.brand.length) }
+      : { ...o, sourceBrand: o.name, name };
+  }
   const allObjects = useMemo(() => {
     const catMap = new globalThis.Map(categories.map((c) => [c.id, c.name]));
     return [...storeList, ...imported].map((o) => ({
-      ...o,
+      ...namedStore(o),
       sectorId: normalizeSector(o.sectorId),
       categoryIds: (shopCategories?.[o.id] ?? o.categoryId).split(",").filter(Boolean),
       categoryId: (shopCategories?.[o.id] ?? o.categoryId).split(",")[0],
       categoryName: shopCategories ? (shopCategories[o.id] ?? o.categoryId).split(",").map(id=>catMap.get(id)).filter(Boolean).join(", ") : "",
     }));
-  }, [storeList, imported, categories, shopCategories]);
+  }, [storeList, imported, categories, shopCategories, displayNames]);
 
   // Dados filtrados apenas para o setor ativo
   const objects = useMemo(
@@ -277,7 +293,7 @@ function Map() {
     storesSource: ObjectItem[] = storeList,
     pointsSource: LocationPoint[] = allLocationPoints,
     linesSource: CorridorLine[] = allCorridorLines,
-    overlay = storesSource === storeList ? imported : surveyStores(survey.names, catalog, storesSource)
+    overlay = storesSource === storeList ? imported : surveyStores(survey.names, catalog, storesSource, survey.links)
   ) {
     const sectorStores = [...storesSource, ...overlay].filter(
       (s) => normalizeSector(s.sectorId) === sector
@@ -289,7 +305,7 @@ function Map() {
       (l) => normalizeSector(l.sectorId) === sector
     );
 
-    const newGraph = generateGraphData(sectorStores, sectorPoints, sectorLines);
+    const newGraph = generateGraphData(sectorStores.map(namedStore), sectorPoints, sectorLines);
     setGraphData(newGraph);
     graph.loadGraph(newGraph);
   }
@@ -300,7 +316,7 @@ function Map() {
     setPendingCrossSectorRoute(null);
     setNavigation(prev => ({ ...prev, end: "" }));
     rebuildGraphForSector(activeSector);
-  }, [survey.version]);
+  }, [survey.version, displayNames]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -928,13 +944,13 @@ function Map() {
               </Suspense>
             )}
             <div className="center flex-1 min-h-0 w-full overflow-hidden rounded-xl shadow-sm bg-white">
-              <IndoorMapWrapper onEditShop={initial => setEditor({ initial })} />
+              <IndoorMapWrapper available={available} onEditShop={initial => setEditor({ initial })} />
             </div>
           </main>
           {navigation.end && isMobile && <MobileRouteDetails />}
         </div>
         {isAdmin && <ConfigModal onShop={id=>{setIsConfigModalOpen(false);setEditor({initial:allObjects.find(o=>o.id===id)})}} />}
-        {isAdmin && editor && <ShopEditor updateOptions={setOptions} initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar a categoria."))} />}
+        {isAdmin && editor && <ShopEditor available={available} mapVersion={survey.version} updateOptions={setOptions} initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar o cadastro."))} />}
         {!isAdmin && loginOpen && <AdminLogin setup={setup} login={login} close={closeLogin} />}
       </NavigationContext.Provider>
     </MapDataContext.Provider>

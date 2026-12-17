@@ -6,6 +6,7 @@ export type Catalog = Record<
 >;
 export type Names = Record<string, string>;
 export interface Survey {
+  links?: Names;
   version: number;
   names: Names;
   history: { date: string; count: number; version: number }[];
@@ -115,8 +116,16 @@ export function surveyStores(
   names: Names,
   catalog: Catalog,
   manual: ObjectItem[],
+  links: Names = {},
 ): ObjectItem[] {
   const groups: ObjectItem[] = [];
+  const attached = new Map<string, string[]>();
+  for (const [key, root] of Object.entries(links)) {
+    if (key !== root && names[key] && names[key] === names[root] && catalog[key] && catalog[root] &&
+        !conflicts(key,catalog,manual) && !conflicts(root,catalog,manual)) {
+      attached.set(root, [...(attached.get(root) ?? []), key]);
+    }
+  }
   for (const key of Object.keys(names)
     .filter((k) => catalog[k] && !conflicts(k, catalog, manual))
     .sort(
@@ -126,12 +135,14 @@ export function surveyStores(
         catalog[a][3] - catalog[b][3],
     )) {
     const [sector, luc] = key.split(":");
+    if (attached.get(links[key])?.includes(key)) continue;
     const [street, kind, x, y, width, height] = catalog[key];
     const name = names[key],
       last = groups[groups.length - 1];
     const type = kind === "BOX" ? "box" : kind === "LOJA" ? "loja" : "quiosque";
     if (
       last &&
+      !links[key] && !links[last.boxKeys?.[0] ?? ""] &&
       last.sectorId === sector &&
       last.brand === name &&
       last.x === x &&
@@ -148,9 +159,11 @@ export function surveyStores(
     ) {
       last.height = y + height - last.y;
       last.desc += " · " + luc;
+      last.boxKeys?.push(key);
       continue;
     }
     groups.push({
+      ...(kind === "BOX" ? {boxKeys:[key]} : {}),
       id: "luc-" + sector + "-" + luc,
       brand: name,
       name: name + " · " + luc,
@@ -164,5 +177,31 @@ export function surveyStores(
       height,
     });
   }
+  for (const store of groups) {
+    const root = store.boxKeys?.[0];
+    if (!root || !attached.has(root)) continue;
+    store.boxKeys = [root, ...attached.get(root)!];
+    store.parts = store.boxKeys.map(key => {
+      const [, , x,y,width,height] = catalog[key];
+      return {x,y,width,height};
+    });
+    store.address = boxAddress(store.boxKeys, catalog);
+    store.desc = store.boxKeys.map(k => catalog[k][0] + " · " + k.split(":")[1]).join(" / ");
+  }
   return groups;
+}
+
+export function boxAddress(keys: string[], catalog: Catalog) {
+  const streets = new Map<string,string[]>();
+  for (const key of keys) {
+    const street = catalog[key][0];
+    streets.set(street, [...(streets.get(street) ?? []), key.slice(-4)]);
+  }
+  return [...streets].map(([street, numbers]) => street + ", " + numbers.join(", ")).join(" / ");
+}
+
+export function adjacent(a: string, b: string, catalog: Catalog) {
+  const [, , x,y,w,h] = catalog[a], [, , u,v,p,q] = catalog[b];
+  const dx = Math.max(x-u-p, u-x-w), dy = Math.max(y-v-q, v-y-h);
+  return (dx <= 10 && dy < -5) || (dy <= 10 && dx < -5);
 }

@@ -1,4 +1,5 @@
 import {PhotoEditor} from "./ShopPhotos";
+import BoxPicker from "./BoxPicker";
 import CategoryPicker from "./CategoryPicker";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
@@ -6,6 +7,9 @@ import { api } from "@/utils/useSharedSurvey";
 import { SECTORS, type ObjectItem, type Category } from "@/utils/types";
 
 type Profile = {
+  boxKeys?: string[];
+  mapVersion?: number;
+  displayName?: string;
   photos?:string[];
   publishPhotos?:boolean;
   version: number;
@@ -21,6 +25,7 @@ const clean = (s: string) =>
 const input =
   "mt-1 w-full rounded-lg border border-slate-300 p-3 text-base font-normal bg-white";
 export default function ShopEditor({
+  available, mapVersion,
   stores,
   categories,
   updateOptions,
@@ -28,6 +33,8 @@ export default function ShopEditor({
   close,
   saved,
 }: {
+  available: ObjectItem[];
+  mapVersion: number;
   stores: ObjectItem[];
   categories: Category[];
   updateOptions: (options:Category[])=>void;
@@ -37,6 +44,7 @@ export default function ShopEditor({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [shop, pick] = useState(initial);
+  const openedVersion = useRef(mapVersion);
   const [query, search] = useState("");
   const [limit, more] = useState(40);
   const [data, set] = useState<Profile>();
@@ -44,13 +52,17 @@ export default function ShopEditor({
   const [busy, wait] = useState(false);
   const [original, remember] = useState<Profile>();
   const [draftStatus, status] = useState("");
-  const draftKey = shop ? "mall:shop-draft:" + JSON.stringify([shop.id,shop.brand||shop.name]) : "";
+  const brand = shop && (shop.sourceBrand || shop.brand || shop.name);
+  const draftKey = shop ? "mall:shop-draft:" + JSON.stringify([shop.id,brand]) : "";
   function clearDraft() {
     try { sessionStorage.removeItem(draftKey); } catch { /* Storage disabled. */ }
     status("");
   }
   const [processing,processPhoto]=useState(false);
+  const changedBoxes = JSON.stringify(data?.boxKeys) !== JSON.stringify(original?.boxKeys);
   const dirty =
+    changedBoxes ||
+    data?.displayName !== original?.displayName ||
     JSON.stringify(data?.photos??[]) !== JSON.stringify(original?.photos??[]) || !!data?.publishPhotos !== !!original?.publishPhotos ||
     data?.instagram !== original?.instagram ||
     data?.whatsapp !== original?.whatsapp ||
@@ -86,7 +98,7 @@ export default function ShopEditor({
     set(undefined);
     remember(undefined);
     if (shop)
-      api<Profile>("profile", { id: shop.id, brand: shop.brand || shop.name })
+      api<Profile>("profile", shop.unassigned ? {emptyBox:shop.boxKeys![0]} : { id: shop.id, brand })
         .then((p) => {
           if (live) {
             let draft:Profile|undefined;
@@ -94,7 +106,11 @@ export default function ShopEditor({
               const raw=sessionStorage.getItem(draftKey);
               if(raw)draft=JSON.parse(raw);
             }catch { /* Always show server data if storage is unavailable. */ }
-            set(draft?.version===p.version ? draft : p);
+            p.displayName ??= brand;
+            p.boxKeys = shop.boxKeys;
+            p.mapVersion = openedVersion.current;
+            if (draft?.boxKeys && draft.mapVersion !== p.mapVersion) draft = undefined;
+            set(draft?.version===p.version ? { ...p, ...draft } : p);
             remember(p);
           }
         })
@@ -104,10 +120,10 @@ export default function ShopEditor({
     return () => {
       live = false;
     };
-  }, [shop,draftKey]);
+  }, [shop,draftKey,brand]);
   const results = shop
     ? []
-    : stores.filter((o) =>
+    : [...stores, ...available].filter((o) =>
         clean([o.name, o.desc, o.sectorId].join(" ")).includes(
           clean(query.trim()),
         ),
@@ -126,7 +142,7 @@ export default function ShopEditor({
     >
       <header className="sticky top-0 z-10 bg-white flex items-center justify-between px-5 py-2 border-b">
         <h2 className="font-bold text-lg">
-          {shop ? "Editar estabelecimento" : "Encontrar estabelecimento"}
+          {shop?.unassigned ? "Cadastrar estabelecimento" : shop ? "Editar estabelecimento" : "Encontrar estabelecimento"}
         </h2>
         <button
           className="p-3 text-emerald-800 font-bold"
@@ -157,10 +173,12 @@ export default function ShopEditor({
             {results.slice(0, limit).map((o) => (
               <button
                 key={o.id}
-                onClick={() => pick(o)}
+                onClick={() => {openedVersion.current=mapVersion;pick(o)}}
                 className="w-full text-left border-t py-3 hover:bg-emerald-50"
               >
-                <strong>{o.name}</strong>
+                <strong className={o.unassigned ? "text-emerald-800" : ""}>
+                  {o.unassigned ? "+ Cadastrar box · " + o.boxKeys![0].split(":")[1] : o.name}
+                </strong>
                 <span className="block text-sm text-slate-600">
                   {sector(o)} · {o.desc}
                 </span>
@@ -186,7 +204,7 @@ export default function ShopEditor({
             >
               ← Outro local
             </button>
-            <h3 className="font-bold text-lg">{shop.name}</h3>
+            {!data && <h3 className="font-bold text-lg">{shop.name}</h3>}
             <p className="text-sm text-slate-600 mb-4">
               {sector(shop)} · {shop.desc}
             </p>
@@ -197,6 +215,11 @@ export default function ShopEditor({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if(processing||busy)return;
+                  const displayName = data.displayName?.trim().replace(/\s+/g, " ");
+                  if (!displayName || displayName.length > 100 || /[\p{Cc}\p{Cf}]/u.test(displayName))
+                    return fail("Informe um nome válido de até 100 caracteres.");
+                  if (shop.unassigned && /^[=+@-]|^S\/P$/i.test(displayName))
+                    return fail("Informe o nome fantasia, sem símbolos no início.");
                   const instagram = data.instagram.trim().replace(/^@/, "");
                   const digits = data.whatsapp.replace(/\D/g, "");
                   const whatsapp = digits
@@ -222,15 +245,20 @@ export default function ShopEditor({
                         !/^\+55[1-9]\d{9,10}$/.test(whatsapp)))
                   )
                     return fail("Confira o WhatsApp com DDD.");
+                  if (changedBoxes && !window.confirm("Confirmar os boxes de " + displayName + "?\n" +
+                    data.boxKeys!.map(k=>k.split(":")[1]).join(" · ") +
+                    "\nOs boxes separados ficarão sem nome. Fotos e contatos permanecem na ficha principal.")) return;
                   wait(true);
                   fail("");
                   try {
                     const result=await api<{version?:number}>("profile", {
                       id: shop.id,
-                      brand: shop.brand || shop.name,
+                      brand: shop.unassigned ? displayName : brand,
+                      ...(shop.unassigned || changedBoxes ? {boxKeys:data.boxKeys,mapVersion:data.mapVersion} : {}),
+                      displayName,
                       version: data.version,
                       publishContacts: true,
-                      photos:data.photos,
+                      photos:shop.unassigned ? data.photos ?? [] : data.photos,
                       publishPhotos:data.publishPhotos,
                       category: data.category ?? shop.categoryId,
                       instagram,
@@ -238,7 +266,7 @@ export default function ShopEditor({
                     });
                     if(result.version!==data.version+1)throw Error("O servidor não confirmou o salvamento. Reabra a loja para conferir.");
                     clearDraft();
-                    toast.success("Cadastro salvo no servidor · "+shop.name);
+                    toast.success("Cadastro salvo no servidor · "+displayName);
                     saved();
                     close();
                   } catch (e) {
@@ -247,6 +275,17 @@ export default function ShopEditor({
                   }
                 }}
               >
+                <label className="font-semibold">
+                  Nome do estabelecimento
+                  <input className={input} required maxLength={100} disabled={busy}
+                    value={data.displayName ?? ""}
+                    onChange={e => set({ ...data, displayName: e.target.value })} />
+                  <span className="block mt-1 text-sm font-normal text-slate-600">
+                    O nome aparece no mapa e na busca. A alteração vale só para esta ficha.
+                  </span>
+                </label>
+                {data.boxKeys && <BoxPicker shop={shop} stores={stores} available={available} selected={data.boxKeys}
+                  disabled={busy||processing} change={boxKeys=>set({...data,boxKeys})}/>}
                 <PhotoEditor photos={data.photos??[]} published={!!data.publishPhotos} busy={busy||processing} wait={processPhoto} change={(photos,publishPhotos)=>set(prev=>prev&&({...prev,photos,publishPhotos}))}/>
                 <CategoryPicker options={categories} update={updateOptions} value={data.category ?? shop.categoryId} change={category=>set({...data,category})}/>
                 <label className="font-semibold">
@@ -288,7 +327,7 @@ export default function ShopEditor({
                   disabled={busy||processing}
                   className="w-full bg-emerald-800 text-white rounded-lg py-3 font-bold"
                 >
-                  {processing?"Preparando foto…":busy ? "Salvando…" : "Salvar alterações"}
+                  {processing?"Preparando foto…":busy ? "Salvando…" : shop.unassigned ? "Salvar estabelecimento" : "Salvar alterações"}
                 </button>
                 </div>
               </form>

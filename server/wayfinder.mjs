@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { preparePhotos } from "./photos.mjs";
 import { profiles } from "./profiles.mjs";
 import { occupancy } from "./occupancy.mjs";
+import { adjacent, surveyStores } from "../src/utils/survey.ts";
 
 const derive = promisify(scrypt);
 const token = () => randomBytes(32).toString("hex");
@@ -76,6 +77,57 @@ export function wayfinder({ directory, origin, initial = {} }) {
   const cookie = secure ? "__Host-wayfinder" : "wayfinder_local";
   const latest = () =>
     db.prepare("SELECT * FROM revisions ORDER BY version DESC LIMIT 1").get();
+  db.exec("CREATE TABLE IF NOT EXISTS box_links(version INTEGER PRIMARY KEY REFERENCES revisions(version) ON DELETE CASCADE, links TEXT NOT NULL)");
+  const linksAt = version => JSON.parse(db.prepare("SELECT links FROM box_links WHERE version=?").get(version)?.links ?? "{}");
+  function record(old, names, links) {
+    const before = JSON.parse(old.names), prior = linksAt(old.version);
+    const count = [...new Set([...Object.keys(before), ...Object.keys(names)])]
+      .filter(k => before[k] !== names[k] || prior[k] !== links[k]).length;
+    if (!count) return;
+    db.prepare("INSERT INTO revisions VALUES(?,?,?,?)").run(old.version+1, JSON.stringify(names), count, new Date().toISOString());
+    db.prepare("INSERT INTO box_links VALUES(?,?)").run(old.version+1, JSON.stringify(links));
+    db.prepare("DELETE FROM revisions WHERE version<?").run(old.version-4);
+  }
+  // Runs inside the profile transaction, after image preparation. A failed
+  // profile save must never leave a half-registered shop on the public map.
+  function assignBoxes(body) {
+    const old = latest(), keys = body.boxKeys;
+    if (body.mapVersion !== old.version) return 409;
+    if (!Array.isArray(keys) || !keys.length || keys.length > Object.keys(catalog).length ||
+        new Set(keys).size !== keys.length || keys.some(k => typeof k !== "string" || !allowed(k) ||
+          catalog[k][1] !== "BOX" || k.split(":")[0] !== keys[0].split(":")[0])) return 400;
+    const root = keys[0], names = JSON.parse(old.names), links = linksAt(old.version);
+    if (body.id !== "luc-"+root.replace(":","-") || typeof body.brand !== "string" ||
+        !body.brand.trim() || body.brand.length > 100 || /[\p{Cc}\p{Cf}]/u.test(body.brand)) return 400;
+    if (names[root] ? names[root] !== body.brand : body.brand !== body.displayName) return 409;
+    if (!names[root] && (/^[=+@-]|^S\/P$/i.test(body.brand) || body.brand !== body.brand.trim().replace(/\s+/g," "))) return 400;
+    const reached = new Set([root]);
+    for (const key of reached)
+      for (const other of keys) if (!reached.has(other) && adjacent(key,other,catalog)) reached.add(other);
+    if (reached.size !== keys.length) return 422;
+    const stores = surveyStores(names, catalog, manual, links);
+    const primary = stores.find(s => s.id === body.id);
+    if (names[root] && !primary) return 409;
+    const protectedShop = db.prepare("SELECT 1 FROM profiles WHERE id=? AND (instagram<>'' OR whatsapp<>'' OR category<>'') UNION ALL SELECT 1 FROM shop_photos WHERE shop=?");
+    for (const store of stores) {
+      if (store === primary || !store.boxKeys?.some(k => reached.has(k))) continue;
+      if (!store.boxKeys.every(k => reached.has(k))) return 423;
+    }
+    for (const key of keys) {
+      const id = "luc-"+key.replace(":","-");
+      if (key !== root && !primary?.boxKeys.includes(key) && protectedShop.get(id,id)) return 423;
+    }
+    for (const key of primary?.boxKeys ?? []) {
+      delete names[key];
+      delete links[key];
+    }
+    for (const key of keys) {
+      names[key] = body.brand;
+      links[key] = root;
+    }
+    record(old,names,links);
+    return 200;
+  }
   const history = () =>
     db
       .prepare(
@@ -96,6 +148,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
       if (body.version !== old.version) return 409;
       const before = JSON.parse(old.names);
       let names = { ...before };
+      let links = linksAt(old.version);
       if (restore) {
         if (!Number.isSafeInteger(body.restore)) return 400;
         const previous = db
@@ -103,6 +156,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
           .get(body.restore - 1);
         if (!previous) return 409;
         names = JSON.parse(previous.names);
+        links = linksAt(body.restore - 1);
       } else {
         const changes = body.changes;
         if (!changes || typeof changes !== "object" || Array.isArray(changes))
@@ -121,20 +175,9 @@ export function wayfinder({ directory, origin, initial = {} }) {
           names[key] = value.trim();
         }
       }
-      const count = [
-        ...new Set([...Object.keys(before), ...Object.keys(names)]),
-      ].filter((k) => before[k] !== names[k]).length;
-      if (count) {
-        db.prepare("INSERT INTO revisions VALUES(?,?,?,?)").run(
-          old.version + 1,
-          JSON.stringify(names),
-          count,
-          new Date().toISOString(),
-        );
-        db.prepare("DELETE FROM revisions WHERE version<?").run(
-          old.version - 4,
-        );
-      }
+      for (const [key,root] of Object.entries(links))
+        if (names[key] !== names[root]) links[key] = key;
+      record(old,names,links);
       db.exec("COMMIT");
       return 200;
     } finally {
@@ -195,10 +238,13 @@ export function wayfinder({ directory, origin, initial = {} }) {
         }
         if (action !== "state") return send(404);
         const current = latest();
+        const names = JSON.parse(current.names);
         return send(200, {
           version: current.version,
-          names: JSON.parse(current.names),
-          ...(authenticated ? { options: shops.options(), categories: shops.categories(JSON.parse(current.names)) } : {}),
+          links: linksAt(current.version),
+          names,
+          displayNames: shops.displayNames(names),
+          ...(authenticated ? { options: shops.options(), categories: shops.categories(names) } : {}),
           admin: authenticated,
           setup: !account(),
         });
@@ -266,12 +312,23 @@ export function wayfinder({ directory, origin, initial = {} }) {
       if (!sessions.has(id)) return send(401);
       if (action === "category") return shops.manage(body, latest, send);
       if (action === "profile") {
+        if (typeof body.emptyBox === "string") {
+          const key = body.emptyBox;
+          if (!allowed(key) || catalog[key][1] !== "BOX" || JSON.parse(latest().names)[key]) return send(409);
+          const version = db.prepare("SELECT version FROM profiles WHERE id=?").get("luc-"+key.replace(":","-"))?.version ?? 0;
+          return send(200,{version,instagram:"",whatsapp:"",displayName:""});
+        }
+        if (typeof body.id === "string" && body.id.startsWith("luc-")) {
+          const key = body.id.slice(4).replace("-",":");
+          const root = linksAt(latest().version)[key];
+          if (root && root !== key) return send(409);
+        }
         let images;
         if(body.photos!==undefined){
           try { images=await preparePhotos(body.photos); } catch {return send(400);}
           if(!(sessions.get(id)>Date.now()))return send(401);
         }
-        return shops.handle(body,latest,send,images);
+        return shops.handle(body,latest,send,images,assignBoxes);
       }
       if (action === "occupancy") return send(attendance.save(body));
       if (!["publish", "restore"].includes(action)) return send(404);

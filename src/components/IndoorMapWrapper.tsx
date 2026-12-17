@@ -16,7 +16,7 @@ import { toast } from "react-toastify";
 import { FiX, FiCheckCircle, FiMapPin, FiArrowRight } from "react-icons/fi";
 import { adminOnly } from "@/utils/adminAccess";
 
-function IndoorMapWrapper({ onEditShop }: { onEditShop: (store: ObjectItem) => void }) {
+function IndoorMapWrapper({ onEditShop, available }: { onEditShop: (store: ObjectItem) => void; available: ObjectItem[] }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [object, setObject] = useState<ObjectItem>({} as ObjectItem);
   const positionRadius = isMobile ? 18 : 14;
@@ -228,6 +228,16 @@ function IndoorMapWrapper({ onEditShop }: { onEditShop: (store: ObjectItem) => v
           contentClass="map-transform-content"
         >
           <MapBackground>
+            {isAdmin && !isEditMode && !isDemarcating && !isAddingPoint && !isDrawingCorridor &&
+              available.filter(box => box.sectorId === activeSector).map(box =>
+                <g key={box.id} data-box={box.boxKeys![0]} role="button" aria-label={"Cadastrar " + box.desc}
+                  className="cursor-pointer" onClick={() => onEditShop(box)}>
+                  <title>{"Cadastrar estabelecimento · " + box.desc}</title>
+                  <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={3}
+                    fill="#ffffff" fillOpacity={0.35} stroke="#075985" strokeDasharray="4 2" />
+                  <text x={box.x!+box.width!/2} y={box.y!+box.height!/2} textAnchor="middle"
+                    dominantBaseline="central" fontSize={15} fontWeight="bold" fill="#0c4a6e">+</text>
+                </g>)}
             {/* Lojas e pontos de interesse demarcados */}
             <Objects
               handleObjectClick={handleObjectClick}

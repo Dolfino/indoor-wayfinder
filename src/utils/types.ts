@@ -142,6 +142,10 @@ export const STORE_TYPE_META: Record<
 };
 
 export interface ObjectItem {
+  boxKeys?: string[];
+  parts?: {x:number; y:number; width:number; height:number}[];
+  unassigned?: boolean;
+  sourceBrand?: string;
   brand?: string;
   address?: string;
   id: string;

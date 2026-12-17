@@ -141,7 +141,7 @@ export function Gallery({ shop }: { shop: ObjectItem }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const route =
     "gallery?" +
-    new URLSearchParams({ id: shop.id, brand: shop.brand || shop.name });
+    new URLSearchParams({ id: shop.id, brand: shop.sourceBrand || shop.brand || shop.name });
   useEffect(() => {
     let live = true;
     set([]);
