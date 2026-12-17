@@ -24,23 +24,22 @@ export default function ShopContacts({ shop, details = false }: { shop?: ObjectI
   if (!route || result?.route !== route) return null;
   const {instagram, whatsapp} = result.contact;
   if (details && !instagram && !whatsapp) return null;
-  const phone = whatsapp?.replace(/^\+55(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3");
-
-  const style = "flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-semibold text-white";
+  const message = "Olá! Encontrei vocês no mapa do Centro Fashion e gostaria de mais informações.";
+  const style = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white focus-visible:ring-2 focus-visible:ring-offset-2";
   return (
-    <div className={details ? "mt-2 grid grid-cols-1 gap-2" : "flex flex-wrap gap-2 p-3 pt-1"}>
+    <div className={details ? "flex gap-2" : "flex flex-wrap gap-2 p-3 pt-1"}>
       {!details && shop && <Gallery shop={shop}/>}
       {instagram && <a className={style+" bg-pink-700 hover:bg-pink-800"}
+        aria-label="Abrir Instagram" title="Abrir Instagram"
         href={"https://www.instagram.com/"+encodeURIComponent(instagram)+"/"}
         target="_blank" rel="noopener noreferrer">
-        <FaInstagram className="shrink-0" aria-hidden size={18}/>
-        {details ? <span className="break-all"><span className="sr-only">Instagram </span>@{instagram}</span> : "Instagram"}
+        <FaInstagram aria-hidden size={23}/>
       </a>}
       {whatsapp && <a className={style+" bg-emerald-700 hover:bg-emerald-800"}
-        href={"https://wa.me/"+whatsapp.replace(/\D/g,"")}
+        aria-label="Enviar mensagem pelo WhatsApp" title="Enviar mensagem pelo WhatsApp"
+        href={"https://wa.me/"+whatsapp.replace(/\D/g,"")+"?text="+encodeURIComponent(message)}
         target="_blank" rel="noopener noreferrer">
-        <FaWhatsapp className="shrink-0" aria-hidden size={18}/>
-        {details ? <span className="whitespace-nowrap"><span className="sr-only">WhatsApp </span>{phone}</span> : "WhatsApp"}
+        <FaWhatsapp aria-hidden size={23}/>
       </a>}
     </div>
   );

@@ -83,8 +83,12 @@ function ObjectItemDetailsDialog({
                 Posição: ({object.x}, {object.y}) • {object.width}×{object.height}px
               </p>
             )}
-            {open && <div className="mt-3"><Gallery shop={object}/></div>}
-            {open && <ShopContacts shop={object} details />}
+            {open && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Gallery shop={object} />
+                <ShopContacts shop={object} details />
+              </div>
+            )}
           </div>
           <div className="inline-flex rounded-md right-0 bottom-0 p-3 absolute gap-2 items-center">
             {onEditStore && (
