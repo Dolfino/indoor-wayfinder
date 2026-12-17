@@ -47,6 +47,18 @@ export function wayfinder({ directory, origin, initial = {} }) {
     CREATE TABLE IF NOT EXISTS revisions(version INTEGER PRIMARY KEY, names TEXT NOT NULL, changed INTEGER NOT NULL, date TEXT NOT NULL);`);
   db.prepare("INSERT OR IGNORE INTO revisions SELECT 0,?,0,'' WHERE NOT EXISTS (SELECT 1 FROM revisions)")
     .run(JSON.stringify(initial));
+  // A base anterior omitia estes boxes por sobreposição com desenhos manuais.
+  // Migre apenas a base original, sem reaplicar após uma edição ou reversão.
+  const boxes = ["verde:RDRJM1271", "verde:RDRJM1275", "verde:RSNJG1272", "verde:RSNJG1276"];
+  const original = db.prepare("SELECT names FROM revisions WHERE version=0 AND NOT EXISTS (SELECT 1 FROM revisions WHERE version>0)").get();
+  if (original && boxes.every(key => initial[key] === "AERO GIRL" && allowed(key))) {
+    const names = JSON.parse(original.names);
+    if (boxes.every(key => !Object.hasOwn(names, key))) {
+      for (const key of boxes) names[key] = initial[key];
+      db.prepare("INSERT OR IGNORE INTO revisions VALUES(1,?,?,?)")
+        .run(JSON.stringify(names), boxes.length, new Date().toISOString());
+    }
+  }
   const attendance = occupancy(db);
   const shops = profiles(db, catalog);
   const activation = join(directory, "ativacao.txt");

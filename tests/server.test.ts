@@ -7,6 +7,42 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { wayfinder } from "../server/wayfinder.mjs";
+import { surveyStores } from "../src/utils/survey.ts";
+
+test("Corrige os quatro boxes da Aero Girl uma vez e mantém os dois S/P sem marca", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "mall-verde-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+  const initial = read("../server/initial.json");
+  const codes = ["RDRJM1271", "RDRJM1275", "RSNJG1272", "RSNJG1276"];
+  const before = { ...initial };
+  for (const code of codes) delete before["verde:" + code];
+  async function start(seed: Record<string, string>) {
+    const server = wayfinder({ directory, origin: "http://127.0.0.1:4186", initial: seed }).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    try {
+      assert.ok(address && typeof address !== "string");
+      return await (await fetch("http://127.0.0.1:" + address.port + "/api/wayfinder/state")).json();
+    } finally {
+      server.close();
+      await once(server, "close");
+    }
+  }
+  await start(before);
+  const state = await start(initial);
+  assert.equal(state.version, 1);
+  assert.deepEqual(state.names, initial);
+  assert.equal((await start(initial)).version, 1);
+  for (const code of ["RDRJM1279", "RSNJG1280"]) assert.equal(state.names["verde:" + code], undefined);
+  const stores = surveyStores(state.names, read("../src/assets/luc.json"), read("../src/assets/db.json").objects);
+  const block = stores.filter(s => s.sectorId === "verde" && s.x != null && s.y != null &&
+    s.x >= 1970 && s.x < 2030 && s.y >= 2800 && s.y < 2985);
+  assert.deepEqual(block.map(s => [s.brand, s.desc]), [
+    ["AERO GIRL", "RUA DR JOÃO MOREIRA · RDRJM1271 · RDRJM1275"],
+    ["AERO GIRL", "RUA SENADOR JAGUARIBE · RSNJG1272 · RSNJG1276"],
+  ]);
+});
 
 test("Protege publicações, guarda cinco versões e mantém o banco após reinício", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "mall-test-"));
