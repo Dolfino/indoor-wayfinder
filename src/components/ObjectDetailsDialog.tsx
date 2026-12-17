@@ -87,11 +87,12 @@ function ObjectItemDetailsDialog({
             {onEditStore && (
               <button
                 type="button"
-                className="text-gray-700 bg-gray-100 hover:bg-gray-200 focus:outline-none font-medium rounded-full text-sm p-3 text-center inline-flex items-center shadow-sm transition-colors"
+                className="text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-full w-11 h-11 inline-flex justify-center items-center shadow-sm transition-colors"
                 onClick={() => onEditStore(object)}
-                title="Editar / Reposicionar no mapa"
+                title="Editar local"
+                aria-label="Editar local"
               >
-                <FiEdit2 className="text-base" />
+                <FiEdit2 aria-hidden="true" size={19} />
               </button>
             )}
             <button

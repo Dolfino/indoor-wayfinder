@@ -46,10 +46,6 @@ function IndoorMapWrapper({ onEditShop }: { onEditShop: (store: ObjectItem) => v
     if (isDemarcating || isAddingPoint || isDrawingCorridor) return;
     if (!isEditMode) {
       if (store?.id) {
-        if (isAdmin && !store.portalToSectorId && ["loja", "box", "quiosque"].includes(store.type ?? "loja")) {
-          onEditShop(store);
-          return;
-        }
         setObject(store);
         setModalOpen(true);
       } else {
@@ -90,6 +86,10 @@ function IndoorMapWrapper({ onEditShop }: { onEditShop: (store: ObjectItem) => v
 
   function handleEditStoreClick(storeToEdit: ObjectItem) {
     setModalOpen(false);
+    if (!storeToEdit.portalToSectorId && ["loja", "box", "quiosque"].includes(storeToEdit.type ?? "loja")) {
+      onEditShop(storeToEdit);
+      return;
+    }
     setEditingStore(storeToEdit);
     setIsConfigModalOpen(true);
   }
@@ -99,9 +99,9 @@ function IndoorMapWrapper({ onEditShop }: { onEditShop: (store: ObjectItem) => v
       <ObjectDetailsModal
         open={modalOpen}
         object={object}
-        onClose={() => setModalOpen((cur) => !cur)}
+        onClose={() => setModalOpen(false)}
         objectNavigation={handleNavigationClick}
-        onEditStore={adminOnly(isAdmin && !object.brand, handleEditStoreClick)}
+        onEditStore={adminOnly(isAdmin, handleEditStoreClick)}
         onEnterPortalSector={
           object?.portalToSectorId
             ? () => handlePortalSwitchSector(object)
