@@ -59,6 +59,7 @@
     {
       "id": "cf-custom-1793379623440",
       "name": "Pipoca",
+      "address": "Av. Presidente Castelo Branco, 1283",
       "desc": "QUIOSQUE no Setor Verde do Centro Fashion.",
       "categoryId": "cat-alim",
       "type": "quiosque",

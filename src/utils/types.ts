@@ -143,6 +143,7 @@ export const STORE_TYPE_META: Record<
 
 export interface ObjectItem {
   brand?: string;
+  address?: string;
   id: string;
   name: string;
   desc: string;
