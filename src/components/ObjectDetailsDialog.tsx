@@ -5,6 +5,7 @@ import {
   SECTOR_META_MAP,
 } from "@/utils/types";
 import { Gallery } from "./ShopPhotos";
+import ShopContacts from "./ShopContacts";
 import { FiNavigation, FiEdit2, FiArrowRight } from "react-icons/fi";
 import { Dialog, DialogBody, DialogHeader } from "./ui/Dialog";
 
@@ -39,6 +40,7 @@ function ObjectItemDetailsDialog({
           onClose();
         }}
       >
+        <div className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center justify-between w-full pr-6">
             <span className="text-xs uppercase font-bold tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
@@ -82,6 +84,7 @@ function ObjectItemDetailsDialog({
               </p>
             )}
             {open && <div className="mt-3"><Gallery shop={object}/></div>}
+            {open && <ShopContacts shop={object} details />}
           </div>
           <div className="inline-flex rounded-md right-0 bottom-0 p-3 absolute gap-2 items-center">
             {onEditStore && (
@@ -106,6 +109,7 @@ function ObjectItemDetailsDialog({
             </button>
           </div>
         </DialogBody>
+        </div>
       </Dialog>
     </>
   );
