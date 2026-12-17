@@ -190,7 +190,7 @@ export function profiles(db, catalog) {
             "INSERT OR REPLACE INTO published_contacts VALUES (?,?)",
           ).run(id, current + 1);
         db.exec("COMMIT");
-        return send(200);
+        return send(200, {version:current+1});
       } finally {
         if (db.isTransaction) db.exec("ROLLBACK");
       }

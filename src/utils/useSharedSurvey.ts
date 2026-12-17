@@ -7,7 +7,7 @@ type State = { options?: Category[]; categories?: Record<string,string>; admin: 
 export async function api<T>(route: string, body?: unknown): Promise<T> {
   const response = await fetch("/api/wayfinder/" + route, {
     cache: "no-store",
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(route === "profile" ? 60000 : 10000),
     ...(body
       ? {
           method: "POST",
@@ -81,6 +81,10 @@ export function useSharedSurvey(param: string | null) {
     [showSurvey],
   );
   const logout = useCallback(async () => {
+    try {
+      for (const key of Object.keys(sessionStorage))
+        if (key.startsWith("mall:shop-draft:")) sessionStorage.removeItem(key);
+    } catch { /* Storage may be disabled. */ }
     ++seq.current;
     setAdmin(false);
     setShowSurvey(false);

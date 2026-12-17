@@ -104,6 +104,9 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   const jpeg=await sharp({create:{width:1200,height:900,channels:3,background:"green"}}).jpeg().toBuffer();
   const photo="data:image/jpeg;base64,"+jpeg.toString("base64");
   const album={...update,version:4,category:combo,photos:[photo,photo,photo]};
+  const kiosk={id:"cf-custom-1793379623440",brand:"Pipoca"};
+  const kioskSave=await request("profile",{...album,...kiosk,version:0,category:"cat-alim",publishPhotos:false},cookie);
+  assert.deepEqual(await kioskSave.json(),{version:1});
   const gallery=route.replace("contact","gallery");
   assert.equal((await request("profile",{...album,photos:Array(4).fill(photo)},cookie)).status,400);
   assert.equal((await request("profile",{...album,photos:["data:image/jpeg;base64,YQ=="]},cookie)).status,400);
@@ -188,6 +191,11 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   });
   const again = await request("login", { password });
   assert.equal(again.status, 200);
+  const reopened=await (await request("profile",kiosk,again.headers.get("set-cookie").split(";")[0])).json();
+  assert.equal(reopened.instagram,album.instagram);
+  assert.equal(reopened.whatsapp,album.whatsapp);
+  assert.equal(reopened.photos.length,3);
+  assert.equal(reopened.publishPhotos,false);
   const restored = await (await request("state", undefined, again.headers.get("set-cookie").split(";")[0])).json();
   assert.equal(restored.categories[profile.id],combo);
   assert.equal(restored.options.find(c=>c.id===id).name,"Sapatos");

@@ -43,15 +43,37 @@ export default function ShopEditor({
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const [original, remember] = useState<Profile>();
+  const [draftStatus, status] = useState("");
+  const draftKey = shop ? "mall:shop-draft:" + JSON.stringify([shop.id,shop.brand||shop.name]) : "";
+  function clearDraft() {
+    try { sessionStorage.removeItem(draftKey); } catch { /* Storage disabled. */ }
+    status("");
+  }
   const [processing,processPhoto]=useState(false);
   const dirty =
-    data?.photos !== original?.photos || data?.publishPhotos !== original?.publishPhotos ||
+    JSON.stringify(data?.photos??[]) !== JSON.stringify(original?.photos??[]) || !!data?.publishPhotos !== !!original?.publishPhotos ||
     data?.instagram !== original?.instagram ||
     data?.whatsapp !== original?.whatsapp ||
     (data?.category ?? shop?.categoryId) !==
       (original?.category ?? shop?.categoryId);
-  const canLeave = () =>
-    !dirty || window.confirm("Descartar alterações não salvas?");
+  useEffect(()=>{
+    if(!data || !original || !draftKey) return;
+    if(!dirty){clearDraft();return}
+    try {
+      sessionStorage.setItem(draftKey,JSON.stringify(data));
+      status("Rascunho nesta aba. Falta salvar no servidor.");
+    } catch {
+      status("Sem espaço para rascunho. Salve antes de fechar.");
+    }
+  },[data,original,dirty,draftKey]);
+  const canLeave = () => {
+    if(!dirty)return true;
+    try {
+      if(sessionStorage.getItem(draftKey)===JSON.stringify(data))
+        return window.confirm("Fechar sem enviar? O rascunho ficará nesta aba até sair do modo administrador.");
+    } catch { /* No draft available. */ }
+    return window.confirm("Não há rascunho salvo. Descartar alterações?");
+  };
   useEffect(() => {
     const d = dialog.current!;
     d.showModal();
@@ -60,13 +82,19 @@ export default function ShopEditor({
   useEffect(() => {
     let live = true;
     fail("");
+    status("");
     set(undefined);
     remember(undefined);
     if (shop)
       api<Profile>("profile", { id: shop.id, brand: shop.brand || shop.name })
         .then((p) => {
           if (live) {
-            set(p);
+            let draft:Profile|undefined;
+            try {
+              const raw=sessionStorage.getItem(draftKey);
+              if(raw)draft=JSON.parse(raw);
+            }catch { /* Always show server data if storage is unavailable. */ }
+            set(draft?.version===p.version ? draft : p);
             remember(p);
           }
         })
@@ -76,7 +104,7 @@ export default function ShopEditor({
     return () => {
       live = false;
     };
-  }, [shop]);
+  }, [shop,draftKey]);
   const results = shop
     ? []
     : stores.filter((o) =>
@@ -96,7 +124,7 @@ export default function ShopEditor({
       }}
       className="m-auto w-[94vw] max-w-lg max-h-[92dvh] rounded-2xl text-slate-800 shadow-xl backdrop:bg-slate-950/50"
     >
-      <header className="sticky top-0 bg-white flex items-center justify-between px-5 py-2 border-b">
+      <header className="sticky top-0 z-10 bg-white flex items-center justify-between px-5 py-2 border-b">
         <h2 className="font-bold text-lg">
           {shop ? "Editar estabelecimento" : "Encontrar estabelecimento"}
         </h2>
@@ -197,7 +225,7 @@ export default function ShopEditor({
                   wait(true);
                   fail("");
                   try {
-                    await api("profile", {
+                    const result=await api<{version?:number}>("profile", {
                       id: shop.id,
                       brand: shop.brand || shop.name,
                       version: data.version,
@@ -208,11 +236,13 @@ export default function ShopEditor({
                       instagram,
                       whatsapp,
                     });
-                    toast.success("Cadastro salvo");
+                    if(result.version!==data.version+1)throw Error("O servidor não confirmou o salvamento. Reabra a loja para conferir.");
+                    clearDraft();
+                    toast.success("Cadastro salvo no servidor · "+shop.name);
                     saved();
                     close();
                   } catch (e) {
-                    fail((e as Error).message);
+                    fail(e instanceof TypeError || e instanceof DOMException ? "Envio não confirmado. Confira a conexão e tente novamente." : (e as Error).message);
                     wait(false);
                   }
                 }}
@@ -246,17 +276,26 @@ export default function ShopEditor({
                   Apague um contato para remover o botão. Só o administrador
                   pode editar.
                 </p>
-                <button
+                <div className="sticky bottom-0 bg-white border-t pt-2 pb-2 z-10">
+                {error && <p role="alert" className="text-red-700 text-sm mb-2">{error}</p>}
+                {dirty && <div className="flex items-center gap-2 text-xs mb-2 text-amber-900">
+                  <span>{draftStatus}</span>
+                  <button type="button" className="ml-auto p-2 underline" disabled={busy||processing} onClick={()=>{
+                    if(window.confirm("Descartar o rascunho e voltar ao cadastro salvo?")){clearDraft();set(original);fail("")}
+                  }}>Descartar</button>
+                </div>}
+                <button type="submit"
                   disabled={busy||processing}
-                  className="bg-emerald-800 text-white rounded-lg py-3 font-bold"
+                  className="w-full bg-emerald-800 text-white rounded-lg py-3 font-bold"
                 >
                   {processing?"Preparando foto…":busy ? "Salvando…" : "Salvar alterações"}
                 </button>
+                </div>
               </form>
             )}
           </>
         )}
-        {error && (
+        {!data && error && (
           <p role="alert" className="text-red-700 mt-3">
             {error}
           </p>
