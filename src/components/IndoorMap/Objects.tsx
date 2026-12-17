@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { shopFootprint } from "@/utils/shopFootprint";
 import { MapDataContext } from "@/pages/Map";
 import { MapDataContextType, ObjectItem, STORE_TYPE_META, StoreType } from "@/utils/types";
 
@@ -32,9 +33,11 @@ function wrapText(text: string, maxChars: number): string[] {
 
 function Objects({ handleObjectClick, className }: ObjectsProps) {
   const { objects: stores } = useContext(MapDataContext) as MapDataContextType;
-  // Draw each footprint separately, keeping a single searchable shop and route.
-  const objects: (ObjectItem & {owner?: ObjectItem})[] = stores.flatMap(store =>
-    store.parts?.map((part,i) => ({...store,...part,id:store.id+"-part-"+i,owner:store})) ?? [store]);
+  const objects: (ObjectItem & {outline?: string})[] = stores.map(store => {
+    if (!store.parts?.length) return store;
+    const {label,path} = shopFootprint(store.parts);
+    return {...store,...label,outline:path};
+  });
 
   return (
     <g id="Objects">
@@ -60,7 +63,7 @@ function Objects({ handleObjectClick, className }: ObjectsProps) {
         })}
       </defs>
 
-      {objects.map((store) => {
+      {objects.map((store,index) => {
         if (store.x === undefined || store.y === undefined) return null;
         const storeType = (store.type || "loja") as StoreType;
         const typeMeta = STORE_TYPE_META[storeType] || STORE_TYPE_META.loja;
@@ -107,15 +110,15 @@ function Objects({ handleObjectClick, className }: ObjectsProps) {
             key={store.id}
             id={store.name}
             data-store-name={store.name}
-            onClick={() => handleObjectClick(store.owner ?? store)}
-            className={`${className || ""} object-group transition-all object-${storeType}`}
+            onClick={() => handleObjectClick(stores[index])}
+            className={`${className || ""} object-group transition-all object-${storeType} ${store.parts?.length ? "object-joined" : ""}`}
           >
             {/* Tooltip nativo instantâneo ao passar o mouse */}
             <title>{`${typeMeta.icon} ${store.name} (${typeMeta.label})${
               store.desc ? ` - ${store.desc}` : ""
             }`}</title>
 
-            <rect
+            {store.outline ? <path d={store.outline} className="object-rect" /> : <rect
               id={store.name}
               x={store.x}
               y={store.y}
@@ -123,7 +126,7 @@ function Objects({ handleObjectClick, className }: ObjectsProps) {
               height={h}
               rx={isQuiosque ? 14 : 6}
               className="object-rect"
-            />
+            />}
 
             {/* Texto confinado dentro do clipPath do próprio box */}
             <text

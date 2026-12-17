@@ -76,6 +76,18 @@
 }
 
 /* ── Label text inside rect (visível com e sem hover) ── */
+/* A divisão impressa na planta deve ficar coberta inclusive durante o toque. */
+.object-group.object-joined:hover,
+.object-group.object-joined .object-rect {
+  opacity: 1;
+}
+.object-group.object-joined.object-box:not(:hover) .object-rect {
+  fill: #19954b;
+}
+.object-group.object-joined path.object-rect {
+  stroke: none;
+}
+
 .object-label {
   fill: #ffffff;
   stroke: #000000;
