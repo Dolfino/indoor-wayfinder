@@ -1,5 +1,6 @@
 import {PhotoEditor} from "./ShopPhotos";
 import BoxPicker from "./BoxPicker";
+import {spaceAddress, spaceCode, type Catalog, type Spaces, type Address} from "@/utils/survey";
 import CategoryPicker from "./CategoryPicker";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
@@ -7,6 +8,8 @@ import { api } from "@/utils/useSharedSurvey";
 import { SECTORS, type ObjectItem, type Category } from "@/utils/types";
 
 type Profile = {
+  kind?: string;
+  addresses?: Record<string,Address>;
   boxKeys?: string[];
   mapVersion?: number;
   displayName?: string;
@@ -25,6 +28,7 @@ const clean = (s: string) =>
 const input =
   "mt-1 w-full rounded-lg border border-slate-300 p-3 text-base font-normal bg-white";
 export default function ShopEditor({
+  catalog,spaces,
   available, mapVersion,
   stores,
   categories,
@@ -33,6 +37,8 @@ export default function ShopEditor({
   close,
   saved,
 }: {
+  catalog: Catalog;
+  spaces: Spaces;
   available: ObjectItem[];
   mapVersion: number;
   stores: ObjectItem[];
@@ -59,8 +65,22 @@ export default function ShopEditor({
     status("");
   }
   const [processing,processPhoto]=useState(false);
+  const root = shop?.boxKeys?.[0];
+  const drawing = shop?.drawn ? {kind:data?.kind ?? "BOX", x:shop.x!, y:shop.y!, width:shop.width!, height:shop.height!} : undefined;
+  const cells: Catalog = drawing && root ? {...catalog,[root]:["",drawing.kind,drawing.x,drawing.y,drawing.width,drawing.height]} : catalog;
+  const visibleSpaces: Spaces = {...spaces};
+  if (root && drawing) visibleSpaces[root] = {cell:cells[root],street:"",number:""};
+  for (const [key,address] of Object.entries(data?.addresses ?? {})) visibleSpaces[key] = {...visibleSpaces[key],...address};
+  const selected = data?.boxKeys ?? (shop ? [shop.id] : []);
+  const edits = Object.fromEntries(Object.entries(data?.addresses ?? {}).filter(([key])=>selected.includes(key)));
+  function addressFor(key:string):Address {
+    if (cells[key]) return spaceAddress(key,cells,visibleSpaces);
+    const [street="",number=""] = shop?.address?.split(/,\s*/) ?? [];
+    return visibleSpaces[key] ?? {street,number};
+  }
   const changedBoxes = JSON.stringify(data?.boxKeys) !== JSON.stringify(original?.boxKeys);
   const dirty =
+    data?.kind !== original?.kind || !!Object.keys(edits).length ||
     changedBoxes ||
     data?.displayName !== original?.displayName ||
     JSON.stringify(data?.photos??[]) !== JSON.stringify(original?.photos??[]) || !!data?.publishPhotos !== !!original?.publishPhotos ||
@@ -98,7 +118,8 @@ export default function ShopEditor({
     set(undefined);
     remember(undefined);
     if (shop)
-      api<Profile>("profile", shop.unassigned ? {emptyBox:shop.boxKeys![0]} : { id: shop.id, brand })
+      (shop.drawn ? Promise.resolve<Profile>({version:0,instagram:"",whatsapp:"",displayName:"",kind:"BOX"}) :
+        api<Profile>("profile", shop.unassigned ? {emptyBox:shop.boxKeys![0]} : { id: shop.id, brand }))
         .then((p) => {
           if (live) {
             let draft:Profile|undefined;
@@ -124,7 +145,7 @@ export default function ShopEditor({
   const results = shop
     ? []
     : [...stores, ...available].filter((o) =>
-        clean([o.name, o.desc, o.sectorId].join(" ")).includes(
+        clean([o.name, o.desc, o.address, o.sectorId].join(" ")).includes(
           clean(query.trim()),
         ),
       );
@@ -177,7 +198,7 @@ export default function ShopEditor({
                 className="w-full text-left border-t py-3 hover:bg-emerald-50"
               >
                 <strong className={o.unassigned ? "text-emerald-800" : ""}>
-                  {o.unassigned ? "+ Cadastrar box · " + o.boxKeys![0].split(":")[1] : o.name}
+                  {o.unassigned ? "+ Cadastrar " + o.type + " · " + spaceCode(o.boxKeys![0],spaces) : o.name}
                 </strong>
                 <span className="block text-sm text-slate-600">
                   {sector(o)} · {o.desc}
@@ -206,7 +227,7 @@ export default function ShopEditor({
             </button>
             {!data && <h3 className="font-bold text-lg">{shop.name}</h3>}
             <p className="text-sm text-slate-600 mb-4">
-              {sector(shop)} · {shop.desc}
+              {sector(shop)} · {shop.drawn ? "Sem LUC" : shop.type + " · " + (shop.address || shop.desc)}
             </p>
             {!data && !error && <p>Carregando cadastro…</p>}
             {data && (
@@ -245,16 +266,19 @@ export default function ShopEditor({
                         !/^\+55[1-9]\d{9,10}$/.test(whatsapp)))
                   )
                     return fail("Confira o WhatsApp com DDD.");
-                  if (changedBoxes && !window.confirm("Confirmar os boxes de " + displayName + "?\n" +
-                    data.boxKeys!.map(k=>k.split(":")[1]).join(" · ") +
-                    "\nOs boxes separados ficarão sem nome. Fotos e contatos permanecem na ficha principal.")) return;
+                  if (Object.values(edits).some(a=>!a.street.trim() || !a.number.trim()))
+                    return fail("Preencha a rua e o número do espaço.");
+                  if (changedBoxes && !window.confirm("Confirmar os espaços de " + displayName + "?\n" +
+                    selected.map(k=>spaceCode(k,visibleSpaces)+" · "+addressFor(k).street+", "+addressFor(k).number).join("\n") +
+                    "\nOs espaços separados ficarão sem nome. Fotos e contatos permanecem na ficha principal.")) return;
                   wait(true);
                   fail("");
                   try {
                     const result=await api<{version?:number}>("profile", {
                       id: shop.id,
                       brand: shop.unassigned ? displayName : brand,
-                      ...(shop.unassigned || changedBoxes ? {boxKeys:data.boxKeys,mapVersion:data.mapVersion} : {}),
+                      ...(shop.unassigned || changedBoxes || Object.keys(edits).length ?
+                        {boxKeys:data.boxKeys,mapVersion:data.mapVersion,addresses:edits,drawing} : {}),
                       displayName,
                       version: data.version,
                       publishContacts: true,
@@ -284,7 +308,30 @@ export default function ShopEditor({
                     O nome aparece no mapa e na busca. A alteração vale só para esta ficha.
                   </span>
                 </label>
-                {data.boxKeys && <BoxPicker shop={shop} stores={stores} available={available} selected={data.boxKeys}
+                {drawing && <label className="font-semibold">Tipo de espaço
+                  <select className={input} value={data.kind} onChange={e=>set({...data,kind:e.target.value})}>
+                    <option value="BOX">Box</option><option value="LOJA">Loja</option><option value="QUIOSQUE">Quiosque</option>
+                  </select>
+                </label>}
+                {selected.map(key=>{
+                  const address = addressFor(key);
+                  const required = !!drawing || !!data.addresses?.[key];
+                  const update = (value:Address) => set({...data,addresses:{...data.addresses,[key]:value}});
+                  return <fieldset key={key} disabled={busy} className="min-w-0">
+                    {data.boxKeys && <legend className="text-sm font-semibold text-emerald-800 mb-1">{spaceCode(key,visibleSpaces)}</legend>}
+                    <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+                      <label className="font-semibold min-w-0">Rua
+                        <input className={input} placeholder="Rua ou avenida" required={required} maxLength={100} value={address.street}
+                          onChange={e=>update({...address,street:e.target.value})}/>
+                      </label>
+                      <label className="font-semibold">Número
+                        <input className={input} placeholder="Nº" required={required} maxLength={20} value={address.number}
+                          onChange={e=>update({...address,number:e.target.value})}/>
+                      </label>
+                    </div>
+                  </fieldset>;
+                })}
+                {data.boxKeys && <BoxPicker catalog={cells} spaces={visibleSpaces} shop={shop} stores={stores} available={available} selected={data.boxKeys}
                   disabled={busy||processing} change={boxKeys=>set({...data,boxKeys})}/>}
                 <PhotoEditor photos={data.photos??[]} published={!!data.publishPhotos} busy={busy||processing} wait={processPhoto} change={(photos,publishPhotos)=>set(prev=>prev&&({...prev,photos,publishPhotos}))}/>
                 <CategoryPicker options={categories} update={updateOptions} value={data.category ?? shop.categoryId} change={category=>set({...data,category})}/>

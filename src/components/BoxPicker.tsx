@@ -1,11 +1,10 @@
 import { useState } from "react";
-import luc from "@/assets/luc.json";
-import { adjacent, boxAddress, type Catalog } from "@/utils/survey";
+import { adjacent, boxAddress, spaceCode, type Catalog, type Spaces } from "@/utils/survey";
 import type { ObjectItem } from "@/utils/types";
 
-const catalog = luc as unknown as Catalog;
-
-export default function BoxPicker({shop, stores, available, selected, disabled, change}: {
+export default function BoxPicker({shop, stores, available, selected, disabled, change, catalog,spaces}: {
+  catalog: Catalog;
+  spaces: Spaces;
   shop: ObjectItem;
   stores: ObjectItem[];
   available: ObjectItem[];
@@ -28,8 +27,8 @@ export default function BoxPicker({shop, stores, available, selected, disabled, 
           onChange={() => change(checked ? selected.filter(k => !keys.includes(k)) : [...selected,...keys])}/>
         <span className="min-w-0 break-words">
           <strong className="block">{title}</strong>
-          {boxAddress(keys,catalog)}
-          <span className="block text-xs text-slate-500">{keys.map(k => k.split(":")[1]).join(" · ")}</span>
+          {boxAddress(keys,catalog,spaces)}
+          <span className="block text-xs text-slate-500">{keys.map(k => spaceCode(k,spaces)).join(" · ")}</span>
         </span>
       </label>
     );
@@ -38,14 +37,14 @@ export default function BoxPicker({shop, stores, available, selected, disabled, 
     <fieldset disabled={disabled} className="min-w-0 border rounded-xl px-3 text-sm">
       <button type="button" className="flex justify-between items-center w-full min-h-12 gap-2 text-left font-semibold text-emerald-800"
         aria-expanded={open} onClick={() => toggle(!open)}>
-        <span>{selected.length === 1 ? "1 box" : selected.length + " boxes"}</span>
+        <span>{selected.length === 1 ? "1 espaço" : selected.length + " espaços"}</span>
         <span>{open ? "Recolher" : "Unificar ou separar"}</span>
       </button>
       {open && <>
-        <p className="text-slate-600 mb-2">Marque os boxes vizinhos da mesma loja. Desmarque para separar. O box principal mantém o cadastro.</p>
-        {original.map((k,i) => option([k], i === 0 ? "Box principal" : "Nesta ficha", i === 0))}
+        <p className="text-slate-600 mb-2">Marque os espaços vizinhos da mesma loja. Desmarque para separar. O espaço principal mantém o cadastro.</p>
+        {original.map((k,i) => option([k], i === 0 ? "Espaço principal" : "Nesta ficha", i === 0))}
         {nearby.map(s => option(s.boxKeys!,s.unassigned ? "Sem nome" : "Unificar com " + s.name))}
-        {detached.length > 0 && <p className="text-amber-900 py-2">Ficarão sem nome para novo cadastro: {boxAddress(detached,catalog)}.</p>}
+        {detached.length > 0 && <p className="text-amber-900 py-2">Após separar, ficarão sem nome em {boxAddress(detached,catalog,spaces)}.</p>}
         {nearby.some(s => !s.unassigned && selected.includes(s.boxKeys![0])) &&
           <p className="text-amber-900 py-2">O nome desta ficha substituirá o da outra. Se ela tiver fotos, categorias ou contatos, a união será bloqueada.</p>}
       </>}

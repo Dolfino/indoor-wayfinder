@@ -10,11 +10,11 @@ import { isDesktop } from "react-device-detect";
 import EditPositionButton from "./EditPositionButton";
 import DesktopRouteDetails from "./DesktopRouteDetails";
 import SearchBar from "./SearchBar";
-import { FiSettings, FiGitCommit, FiLock, FiEdit, FiLogOut, FiBarChart2 } from "react-icons/fi";
+import { FiSettings, FiGitCommit, FiLock, FiEdit, FiLogOut, FiBarChart2, FiPlusSquare } from "react-icons/fi";
 import { FaFileExcel } from "react-icons/fa6";
 import Tooltip from "./ui/Tooltip";
 
-function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport: () => void; onOccupancy: () => void }) {
+function Toolbar({ onShop, onImport, onOccupancy, onDraw }: { onDraw:()=>void; onShop:()=>void; onImport: () => void; onOccupancy: () => void }) {
   const { navigation, setIsEditMode } = useContext(
     NavigationContext
   ) as NavigationContextType;
@@ -74,6 +74,9 @@ function Toolbar({ onShop, onImport, onOccupancy }: { onShop:()=>void; onImport:
         <div role="group" aria-label="Administração" className="flex w-full flex-wrap justify-between gap-y-2 md:contents">
           {[
             { label: "Editar loja", Icon: FiEdit, action: onShop, color: "bg-emerald-800 text-white" },
+            { label: "Demarcar sem LUC", Icon: FiPlusSquare, action: () => {
+              setIsEditMode(false); setIsDrawingCorridor(false); setIsAddingPoint(false); onDraw();
+            }, color: "bg-sky-800 text-white" },
             { label: "Importar Excel", Icon: FaFileExcel, action: onImport, color: "bg-emerald-700 hover:bg-emerald-800 text-white" },
             { label: "Ocupação", Icon: FiBarChart2, action: onOccupancy, color: "bg-slate-700 hover:bg-slate-800 text-white" },
             { label: "Sair do modo admin", Icon: FiLogOut, action: toggleAdmin, color: "bg-white text-slate-700 border" },

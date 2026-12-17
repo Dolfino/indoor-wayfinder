@@ -5,7 +5,7 @@ import floorplanRoxo from "@/assets/img/centro-fashion-setor-roxo.webp";
 import floorplanBranco from "@/assets/img/centro-fashion-setor-branco.webp";
 import { ReactNode, useContext, useRef, useState, PointerEvent } from "react";
 import { MapDataContext } from "@/pages/Map";
-import { MapDataContextType, SectorId, SECTOR_META_MAP } from "@/utils/types";
+import { MapDataContextType, SectorId, SECTOR_META_MAP, DemarcationDraft } from "@/utils/types";
 import { toast } from "react-toastify";
 
 const SECTOR_FLOORPLANS: Record<SectorId, string> = {
@@ -17,10 +17,11 @@ const SECTOR_FLOORPLANS: Record<SectorId, string> = {
 };
 
 interface MapBackgroundProps {
+  onDrawn?: (d:DemarcationDraft)=>void;
   children: ReactNode;
 }
 
-function MapBackground({ children }: MapBackgroundProps) {
+function MapBackground({ children,onDrawn }: MapBackgroundProps) {
   const {
     activeSector,
     isDemarcating,
@@ -208,11 +209,15 @@ function MapBackground({ children }: MapBackgroundProps) {
 
       if (width >= 12 && height >= 12) {
         const draft = { x, y, width, height };
-        setDemarcationDraft(draft);
+        if (onDrawn) onDrawn(draft);
+        else {
+          setDemarcationDraft(draft);
+          setIsConfigModalOpen(true);
+        }
         setLocalDraft(null);
         setIsDemarcating(false);
-        setIsConfigModalOpen(true);
       } else {
+        if (onDrawn) toast.info("Área muito pequena. Aproxime o mapa e arraste novamente.");
         setLocalDraft(null);
       }
     }
@@ -227,6 +232,7 @@ function MapBackground({ children }: MapBackgroundProps) {
   return (
     <svg
       ref={svgRef}
+      style={{touchAction:isDemarcating ? "none" : undefined}}
       viewBox="0 0 3329 3600"
       className={`lg:h-[85vh] lg:w-[75vw] h-[85dvh] ${
         isDemarcating || isAddingPoint || isDrawingCorridor

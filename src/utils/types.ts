@@ -145,6 +145,7 @@ export interface ObjectItem {
   boxKeys?: string[];
   parts?: {x:number; y:number; width:number; height:number}[];
   unassigned?: boolean;
+  drawn?: boolean;
   sourceBrand?: string;
   brand?: string;
   address?: string;

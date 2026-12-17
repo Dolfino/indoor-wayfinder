@@ -5,7 +5,26 @@ export type Catalog = Record<
   [string, string, number, number, number, number]
 >;
 export type Names = Record<string, string>;
+export type Address = { street: string; number: string };
+export type Spaces = Record<string, Address & { cell?: Catalog[string] }>;
+export function withSpaces(base: Catalog, spaces: Spaces): Catalog {
+  const merged = {...base};
+  for (const [key,space] of Object.entries(spaces)) {
+    if (space.cell) merged[key] = space.cell;
+  }
+  return merged;
+}
+export function spaceCode(key: string, spaces: Spaces) {
+  return spaces[key]?.cell ? "Sem LUC" : key.split(":")[1];
+}
+export function spaceAddress(key: string, catalog: Catalog, spaces: Spaces): Address {
+  return {street: spaces[key]?.street ?? catalog[key][0], number:spaces[key]?.number ?? key.slice(-4)};
+}
+export function spaceType(kind:string) {
+  return kind === "BOX" ? "box" : kind === "LOJA" ? "loja" : "quiosque";
+}
 export interface Survey {
+  spaces?: Spaces;
   links?: Names;
   version: number;
   names: Names;
@@ -117,6 +136,7 @@ export function surveyStores(
   catalog: Catalog,
   manual: ObjectItem[],
   links: Names = {},
+  spaces: Spaces = {},
 ): ObjectItem[] {
   const groups: ObjectItem[] = [];
   const attached = new Map<string, string[]>();
@@ -139,7 +159,7 @@ export function surveyStores(
     const [street, kind, x, y, width, height] = catalog[key];
     const name = names[key],
       last = groups[groups.length - 1];
-    const type = kind === "BOX" ? "box" : kind === "LOJA" ? "loja" : "quiosque";
+    const type = spaceType(kind);
     if (
       last &&
       !links[key] && !links[last.boxKeys?.[0] ?? ""] &&
@@ -163,7 +183,7 @@ export function surveyStores(
       continue;
     }
     groups.push({
-      ...(kind === "BOX" ? {boxKeys:[key]} : {}),
+      boxKeys:[key],
       id: "luc-" + sector + "-" + luc,
       brand: name,
       name: name + " · " + luc,
@@ -179,23 +199,28 @@ export function surveyStores(
   }
   for (const store of groups) {
     const root = store.boxKeys?.[0];
-    if (!root || !attached.has(root)) continue;
-    store.boxKeys = [root, ...attached.get(root)!];
-    store.parts = store.boxKeys.map(key => {
-      const [, , x,y,width,height] = catalog[key];
-      return {x,y,width,height};
-    });
-    store.address = boxAddress(store.boxKeys, catalog);
-    store.desc = store.boxKeys.map(k => catalog[k][0] + " · " + k.split(":")[1]).join(" / ");
+    if (!root || !store.boxKeys) continue;
+    if (attached.has(root)) {
+      store.boxKeys = [root, ...attached.get(root)!];
+      store.parts = store.boxKeys.map(key => {
+        const [, , x,y,width,height] = catalog[key];
+        return {x,y,width,height};
+      });
+    }
+    if (attached.has(root) || store.boxKeys.some(k => spaces[k])) {
+      store.address = boxAddress(store.boxKeys, catalog, spaces);
+      store.desc = store.boxKeys.map(k => boxAddress([k], catalog, spaces)+" · "+spaceCode(k,spaces)).join(" / ");
+      if (spaces[root]?.cell) store.name = store.brand + " · " + boxAddress([root],catalog,spaces);
+    }
   }
   return groups;
 }
 
-export function boxAddress(keys: string[], catalog: Catalog) {
+export function boxAddress(keys: string[], catalog: Catalog, spaces: Spaces = {}) {
   const streets = new Map<string,string[]>();
   for (const key of keys) {
-    const street = catalog[key][0];
-    streets.set(street, [...(streets.get(street) ?? []), key.slice(-4)]);
+    const {street,number} = spaceAddress(key,catalog,spaces);
+    streets.set(street, [...(streets.get(street) ?? []), number]);
   }
   return [...streets].map(([street, numbers]) => street + ", " + numbers.join(", ")).join(" / ");
 }

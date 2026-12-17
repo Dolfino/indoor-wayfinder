@@ -8,18 +8,18 @@ import { homedir } from "node:os";
 import { preparePhotos } from "./photos.mjs";
 import { profiles } from "./profiles.mjs";
 import { occupancy } from "./occupancy.mjs";
-import { adjacent, surveyStores } from "../src/utils/survey.ts";
+import { adjacent, surveyStores, withSpaces } from "../src/utils/survey.ts";
 
 const derive = promisify(scrypt);
 const token = () => randomBytes(32).toString("hex");
 const digest = (s) => createHash("sha256").update(s).digest();
-const catalog = JSON.parse(
+const baseCatalog = JSON.parse(
   readFileSync(new URL("../src/assets/luc.json", import.meta.url), "utf8"),
 );
 const manual = JSON.parse(
   readFileSync(new URL("../src/assets/db.json", import.meta.url), "utf8"),
 ).objects;
-function allowed(key) {
+function allowed(key, catalog = baseCatalog) {
   const cell = catalog[key];
   if (!Object.hasOwn(catalog, key)) return false;
   const [, , x, y, w, h] = cell;
@@ -61,7 +61,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
     }
   }
   const attendance = occupancy(db);
-  const shops = profiles(db, catalog);
+  const shops = profiles(db, baseCatalog);
   const activation = join(directory, "ativacao.txt");
   const account = () => db.prepare("SELECT * FROM admin WHERE id=1").get();
   if (!account()) {
@@ -79,13 +79,17 @@ export function wayfinder({ directory, origin, initial = {} }) {
     db.prepare("SELECT * FROM revisions ORDER BY version DESC LIMIT 1").get();
   db.exec("CREATE TABLE IF NOT EXISTS box_links(version INTEGER PRIMARY KEY REFERENCES revisions(version) ON DELETE CASCADE, links TEXT NOT NULL)");
   const linksAt = version => JSON.parse(db.prepare("SELECT links FROM box_links WHERE version=?").get(version)?.links ?? "{}");
-  function record(old, names, links) {
+  db.exec("CREATE TABLE IF NOT EXISTS map_spaces(version INTEGER PRIMARY KEY REFERENCES revisions(version) ON DELETE CASCADE, data TEXT NOT NULL)");
+  const spacesAt = version => JSON.parse(db.prepare("SELECT data FROM map_spaces WHERE version=?").get(version)?.data ?? "{}");
+  function record(old, names, links, spaces) {
     const before = JSON.parse(old.names), prior = linksAt(old.version);
-    const count = [...new Set([...Object.keys(before), ...Object.keys(names)])]
-      .filter(k => before[k] !== names[k] || prior[k] !== links[k]).length;
+    const previous = spacesAt(old.version);
+    const count = [...new Set([...Object.keys(before), ...Object.keys(names), ...Object.keys(previous), ...Object.keys(spaces)])]
+      .filter(k => before[k] !== names[k] || prior[k] !== links[k] || JSON.stringify(spaces[k]) !== JSON.stringify(previous[k])).length;
     if (!count) return;
     db.prepare("INSERT INTO revisions VALUES(?,?,?,?)").run(old.version+1, JSON.stringify(names), count, new Date().toISOString());
     db.prepare("INSERT INTO box_links VALUES(?,?)").run(old.version+1, JSON.stringify(links));
+    db.prepare("INSERT INTO map_spaces VALUES(?,?)").run(old.version+1, JSON.stringify(spaces));
     db.prepare("DELETE FROM revisions WHERE version<?").run(old.version-4);
   }
   // Runs inside the profile transaction, after image preparation. A failed
@@ -93,10 +97,40 @@ export function wayfinder({ directory, origin, initial = {} }) {
   function assignBoxes(body) {
     const old = latest(), keys = body.boxKeys;
     if (body.mapVersion !== old.version) return 409;
+    const spaces = spacesAt(old.version), catalog = withSpaces(baseCatalog,spaces);
+    const names = JSON.parse(old.names), links = linksAt(old.version);
+    const addresses = body.addresses ?? {};
+    if (typeof addresses !== "object" || Array.isArray(addresses)) return 400;
+    if (body.drawing !== undefined) {
+      const root = keys?.[0], d = body.drawing;
+      if (typeof root !== "string" || !/^(verde|azul|amarelo|roxo|branco):M[A-F0-9]{32}$/.test(root) ||
+          catalog[root] || !d || !["BOX","LOJA","QUIOSQUE"].includes(d.kind) || !addresses[root]) return 400;
+      const {x,y,width:w,height:h} = d;
+      if (![x,y,w,h].every(Number.isSafeInteger) || x<0 || y<0 || w<12 || h<12 || x+w>3329 || y+h>3600) return 400;
+      const prefix = root.split(":")[0]+":";
+      if (Object.entries(catalog).some(([k,[,,a,b,c,e]]) =>
+          k.startsWith(prefix) && x<a+c && y<b+e && x+w>a && y+h>b)) return 412;
+      catalog[root] = ["",d.kind,x,y,w,h];
+      if (!allowed(root,catalog)) return 412;
+      spaces[root] = {cell:catalog[root]};
+    }
+    const legacy = keys === undefined && manual.some(o => o.id === body.id && ["box","loja","quiosque"].includes(o.type));
+    for (const [key,address] of Object.entries(addresses)) {
+      if (legacy ? key !== body.id : !Array.isArray(keys) || !keys.includes(key)) return 400;
+      if (typeof address?.street !== "string" || typeof address.number !== "string") return 400;
+      const street = address.street.trim().replace(/\s+/g," "), number = address.number.trim();
+      if (!street || !number || street.length>100 || number.length>20 || /[\p{Cc}\p{Cf}]/u.test(street+number)) return 400;
+      spaces[key] = {...spaces[key],street,number};
+      if (spaces[key].cell) spaces[key].cell[0] = street;
+    }
+    if (legacy) {
+      record(old,names,links,spaces);
+      return 200;
+    }
     if (!Array.isArray(keys) || !keys.length || keys.length > Object.keys(catalog).length ||
-        new Set(keys).size !== keys.length || keys.some(k => typeof k !== "string" || !allowed(k) ||
-          catalog[k][1] !== "BOX" || k.split(":")[0] !== keys[0].split(":")[0])) return 400;
-    const root = keys[0], names = JSON.parse(old.names), links = linksAt(old.version);
+        new Set(keys).size !== keys.length || keys.some(k => typeof k !== "string" || !allowed(k,catalog) ||
+          k.split(":")[0] !== keys[0].split(":")[0])) return 400;
+    const root = keys[0];
     if (body.id !== "luc-"+root.replace(":","-") || typeof body.brand !== "string" ||
         !body.brand.trim() || body.brand.length > 100 || /[\p{Cc}\p{Cf}]/u.test(body.brand)) return 400;
     if (names[root] ? names[root] !== body.brand : body.brand !== body.displayName) return 409;
@@ -108,6 +142,10 @@ export function wayfinder({ directory, origin, initial = {} }) {
     const stores = surveyStores(names, catalog, manual, links);
     const primary = stores.find(s => s.id === body.id);
     if (names[root] && !primary) return 409;
+    if (primary && JSON.stringify(primary.boxKeys) === JSON.stringify(keys)) {
+      record(old,names,links,spaces);
+      return 200;
+    }
     const protectedShop = db.prepare("SELECT 1 FROM profiles WHERE id=? AND (instagram<>'' OR whatsapp<>'' OR category<>'') UNION ALL SELECT 1 FROM shop_photos WHERE shop=?");
     for (const store of stores) {
       if (store === primary || !store.boxKeys?.some(k => reached.has(k))) continue;
@@ -125,7 +163,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
       names[key] = body.brand;
       links[key] = root;
     }
-    record(old,names,links);
+    record(old,names,links,spaces);
     return 200;
   }
   const history = () =>
@@ -149,6 +187,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
       const before = JSON.parse(old.names);
       let names = { ...before };
       let links = linksAt(old.version);
+      let spaces = spacesAt(old.version);
       if (restore) {
         if (!Number.isSafeInteger(body.restore)) return 400;
         const previous = db
@@ -157,6 +196,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
         if (!previous) return 409;
         names = JSON.parse(previous.names);
         links = linksAt(body.restore - 1);
+        spaces = spacesAt(body.restore - 1);
       } else {
         const changes = body.changes;
         if (!changes || typeof changes !== "object" || Array.isArray(changes))
@@ -177,7 +217,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
       }
       for (const [key,root] of Object.entries(links))
         if (names[key] !== names[root]) links[key] = key;
-      record(old,names,links);
+      record(old,names,links,spaces);
       db.exec("COMMIT");
       return 200;
     } finally {
@@ -242,6 +282,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
         return send(200, {
           version: current.version,
           links: linksAt(current.version),
+          spaces: spacesAt(current.version),
           names,
           displayNames: shops.displayNames(names),
           ...(authenticated ? { options: shops.options(), categories: shops.categories(names) } : {}),
@@ -314,7 +355,8 @@ export function wayfinder({ directory, origin, initial = {} }) {
       if (action === "profile") {
         if (typeof body.emptyBox === "string") {
           const key = body.emptyBox;
-          if (!allowed(key) || catalog[key][1] !== "BOX" || JSON.parse(latest().names)[key]) return send(409);
+          const current = latest();
+          if (!allowed(key,withSpaces(baseCatalog,spacesAt(current.version))) || JSON.parse(current.names)[key]) return send(409);
           const version = db.prepare("SELECT version FROM profiles WHERE id=?").get("luc-"+key.replace(":","-"))?.version ?? 0;
           return send(200,{version,instagram:"",whatsapp:"",displayName:""});
         }

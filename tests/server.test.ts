@@ -7,7 +7,61 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { wayfinder } from "../server/wayfinder.mjs";
-import { surveyStores } from "../src/utils/survey.ts";
+import { surveyStores, withSpaces } from "../src/utils/survey.ts";
+
+test("Demarcação sem LUC, endereços e união de loja e quiosque são persistentes e reversíveis", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "mall-areas-"));
+  const origin = "http://127.0.0.1:4186";
+  const server = wayfinder({directory, origin}).listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(async () => {
+    server.close();
+    await once(server,"close");
+    rmSync(directory,{recursive:true,force:true});
+  });
+  const url = "http://127.0.0.1:"+server.address().port+"/api/wayfinder/";
+  let cookie = "";
+  const post = (route,body) => fetch(url+route,{method:"POST",headers:{origin,cookie,"content-type":"application/json"},body:JSON.stringify(body)});
+  const state = async () => (await fetch(url+"state")).json();
+  const key = "verde:M"+"B".repeat(32);
+  const drawing = {kind:"QUIOSQUE",x:1845,y:2807,width:21,height:22};
+  const create = {id:"luc-"+key.replace(":","-"),brand:"Modelo",displayName:"Modelo",version:0,mapVersion:0,
+    boxKeys:[key],category:"",instagram:"",whatsapp:"",drawing,addresses:{[key]:{street:"Rua Teste",number:"A1"}}};
+  const save = async changes => (await post("profile",{...create,...changes})).status;
+  assert.equal(await save({}),401);
+  const login = await post("login",{password:randomUUID(),code:readFileSync(join(directory,"ativacao.txt"),"utf8")});
+  cookie = login.headers.get("set-cookie").split(";")[0];
+  assert.equal(await save({drawing:{...drawing,x:-1}}),400);
+  assert.equal(await save({drawing:{...drawing,x:1814}}),412);
+  assert.equal(await save({addresses:{}}),400);
+  assert.equal(await save({instagram:"bad name"}),400);
+  assert.deepEqual((await state()).spaces,{});
+  assert.equal(await save({}),200);
+  const base = JSON.parse(readFileSync(new URL("../src/assets/luc.json",import.meta.url),"utf8"));
+  const stores = s => surveyStores(s.names,withSpaces(base,s.spaces),[],s.links,s.spaces);
+  const first = stores(await state())[0];
+  assert.equal(first.address,"Rua Teste, A1");
+  assert.equal(first.type,"quiosque");
+  assert.ok(!first.name.includes(key.slice(6)));
+  const second = "verde:M"+"C".repeat(32);
+  const add = {id:"luc-"+second.replace(":","-"),boxKeys:[second,key],mapVersion:1,
+    drawing:{...drawing,kind:"LOJA",y:2833},
+    addresses:{[second]:{street:"Rua Teste",number:"A2"}}};
+  assert.equal(await save({...add,drawing}),412);
+  assert.equal(await save(add),200);
+  const joined = stores(await state());
+  assert.equal(joined.length,1);
+  assert.equal(joined[0].parts.length,2);
+  assert.equal(joined[0].address,"Rua Teste, A2, A1");
+  assert.equal(await save({...add,version:1,mapVersion:2,drawing:undefined,boxKeys:[second]}),200);
+  assert.equal((await post("profile",{emptyBox:key})).status,200);
+  const shop = "verde:APCBR1250";
+  assert.equal(await save({id:"luc-verde-APCBR1250",boxKeys:[shop],drawing:undefined,mapVersion:3,
+    addresses:{[shop]:{street:"Av. Teste",number:"1250 B"}}}),200);
+  assert.equal(stores(await state()).find(o=>o.id==="luc-verde-APCBR1250").address,"Av. Teste, 1250 B");
+  assert.equal((await post("restore",{version:4,restore:1})).status,200);
+  assert.deepEqual((await state()).spaces,{});
+});
 
 test("Boxes vizinhos compartilham a ficha, com separação, proteção e reversão", async t => {
   const directory = mkdtempSync(join(tmpdir(), "mall-boxes-"));
@@ -275,6 +329,7 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   assert.deepEqual(state, {
     displayNames: { [profile.id]: "Farmácia Central" },
     links: {},
+    spaces: {},
     version: 8,
     names: { "verde:ADDCX1107": "Marca1" },
     setup: false,

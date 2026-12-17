@@ -47,7 +47,7 @@ function SearchBar() {
     if (value) {
       setIsAutocomplete(true);
       const filteredSuggestions = allObjects.filter((obj) =>
-        obj.name.toLowerCase().includes(value.trim().toLowerCase())
+          [obj.name, obj.address].join(" ").toLowerCase().includes(value.trim().toLowerCase())
       );
       setSuggestions(filteredSuggestions);
     } else {

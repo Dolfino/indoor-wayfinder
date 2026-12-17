@@ -6,6 +6,7 @@ import {
   MapDataContextType,
   NavigationContextType,
   ObjectItem,
+  DemarcationDraft,
   SECTOR_META_MAP,
 } from "../utils/types";
 import { MapBackground, Paths, Positions, Objects } from "./IndoorMap";
@@ -16,7 +17,7 @@ import { toast } from "react-toastify";
 import { FiX, FiCheckCircle, FiMapPin, FiArrowRight } from "react-icons/fi";
 import { adminOnly } from "@/utils/adminAccess";
 
-function IndoorMapWrapper({ onEditShop, available }: { onEditShop: (store: ObjectItem) => void; available: ObjectItem[] }) {
+function IndoorMapWrapper({ onEditShop, available, onDrawn }: { onEditShop: (store: ObjectItem) => void; available: ObjectItem[]; onDrawn?: (d:DemarcationDraft)=>void }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [object, setObject] = useState<ObjectItem>({} as ObjectItem);
   const positionRadius = isMobile ? 18 : 14;
@@ -161,7 +162,7 @@ function IndoorMapWrapper({ onEditShop, available }: { onEditShop: (store: Objec
       {isDemarcating && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 bg-blue-600 text-white px-5 py-2.5 rounded-full shadow-xl text-sm font-semibold animate-pulse">
           <FiCheckCircle className="text-lg flex-none" />
-          <span>Modo Demarcação: Clique e arraste no mapa para desenhar o retângulo do local</span>
+          <span>{onDrawn ? "Arraste dentro do espaço sem LUC" : "Arraste para desenhar o local"}</span>
           <button
             type="button"
             onClick={() => {
@@ -227,7 +228,7 @@ function IndoorMapWrapper({ onEditShop, available }: { onEditShop: (store: Objec
           wrapperClass="bg-white map-transform-wrapper"
           contentClass="map-transform-content"
         >
-          <MapBackground>
+          <MapBackground onDrawn={onDrawn}>
             {isAdmin && !isEditMode && !isDemarcating && !isAddingPoint && !isDrawingCorridor &&
               available.filter(box => box.sectorId === activeSector).map(box =>
                 <g key={box.id} data-box={box.boxKeys![0]} role="button" aria-label={"Cadastrar " + box.desc}

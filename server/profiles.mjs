@@ -161,7 +161,7 @@ export function profiles(db, catalog) {
         return send(400);
       db.exec("BEGIN IMMEDIATE");
       try {
-        if (body.boxKeys !== undefined) {
+        if (body.boxKeys !== undefined || body.addresses !== undefined || body.drawing !== undefined) {
           if (!Number.isSafeInteger(version)) return send(400);
           const status = assignBoxes(body);
           if (status !== 200) return send(status);

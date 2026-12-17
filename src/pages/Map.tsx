@@ -2,7 +2,7 @@ import { useSharedSurvey } from "@/utils/useSharedSurvey";
 import AdminLogin from "@/components/AdminLogin";
 import { createContext, lazy, Suspense, useEffect, useMemo, useState } from "react";
 import luc from "@/assets/luc.json";
-import { conflicts, surveyStores, type Catalog } from "@/utils/survey";
+import { conflicts, surveyStores, withSpaces, spaceType, spaceCode, boxAddress, type Catalog } from "@/utils/survey";
 import { isDesktop, isMobile } from "react-device-detect";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -38,7 +38,7 @@ import { toast } from "react-toastify";
 
 const SurveyDialog = lazy(() => import("@/components/SurveyDialog"));
 const OccupancyDialog = lazy(() => import("@/components/OccupancyDialog"));
-const catalog = luc as unknown as Catalog;
+const baseCatalog = luc as unknown as Catalog;
 export const NavigationContext = createContext<NavigationContextType | null>(null);
 export const MapDataContext = createContext<MapDataContextType | null>(null);
 
@@ -199,18 +199,22 @@ function Map() {
   const {displayNames,options,setOptions,shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
   const [storeList, setStoreList] = useState<ObjectItem[]>(loadStores);
   const [showOccupancy,setShowOccupancy] = useState(false);
-  const imported = useMemo(() => surveyStores(survey.names, catalog, storeList, survey.links), [survey.names, survey.links, storeList]);
+  const catalog = useMemo(() => withSpaces(baseCatalog,survey.spaces ?? {}),[survey.spaces]);
+  const imported = useMemo(() => surveyStores(survey.names, catalog, storeList, survey.links, survey.spaces), [survey, catalog, storeList]);
+  const [drawSpace,setDrawSpace] = useState(false);
 
   const [isDemarcating, setIsDemarcating] = useState(false);
+  useEffect(() => { if (!isDemarcating) setDrawSpace(false); }, [isDemarcating]);
   const available = useMemo<ObjectItem[]>(() => {
     if (!isAdmin || survey.version < 0) return [];
-    return Object.entries(catalog).flatMap(([key,[street,kind,x,y,width,height]]) => {
-      if (kind !== "BOX" || survey.names[key] || conflicts(key,catalog,storeList)) return [];
+    return Object.entries(catalog).flatMap(([key,[,kind,x,y,width,height]]) => {
+      if (survey.names[key] || conflicts(key,catalog,storeList)) return [];
       const [sector,code] = key.split(":");
-      return [{id:"luc-"+sector+"-"+code, name:"", type:"box", unassigned:true,
-        desc:street+" · "+code, sectorId:sector as SectorId, categoryId:"", boxKeys:[key], x,y,width,height}];
+      return [{id:"luc-"+sector+"-"+code, name:"", type:spaceType(kind), unassigned:true,
+        desc:boxAddress([key],catalog,survey.spaces)+" · "+spaceCode(key,survey.spaces ?? {}), sectorId:sector as SectorId,
+        categoryId:kind==="ALIMENTACAO" ? "cat-alim" : "", boxKeys:[key], x,y,width,height}];
     });
-  }, [isAdmin,survey.version,survey.names,storeList]);
+  }, [isAdmin,survey,catalog,storeList]);
   const [demarcationDraft, setDemarcationDraft] = useState<DemarcationDraft | null>(null);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const [editingStore, setEditingStore] = useState<ObjectItem | null>(null);
@@ -248,6 +252,8 @@ function Map() {
 
   // Enrich all objects with categoryName and normalized sectorId
   function namedStore(o: ObjectItem): ObjectItem {
+    const corrected = survey.spaces?.[o.id];
+    if (corrected) o = {...o,address:corrected.street+", "+corrected.number};
     const name = displayNames[o.id];
     if (!name) return o;
     return o.brand
@@ -293,7 +299,7 @@ function Map() {
     storesSource: ObjectItem[] = storeList,
     pointsSource: LocationPoint[] = allLocationPoints,
     linesSource: CorridorLine[] = allCorridorLines,
-    overlay = storesSource === storeList ? imported : surveyStores(survey.names, catalog, storesSource, survey.links)
+    overlay = storesSource === storeList ? imported : surveyStores(survey.names, catalog, storesSource, survey.links, survey.spaces)
   ) {
     const sectorStores = [...storesSource, ...overlay].filter(
       (s) => normalizeSector(s.sectorId) === sector
@@ -930,7 +936,7 @@ function Map() {
               isDesktop ? "-ml-80 lg:ml-0" : ""
             } flex-col md:p-6 p-2 transition-all duration-150 ease-in overflow-hidden`}
           >
-            <Toolbar onShop={()=>setEditor({initial:objects.find(o=>o.name===navigation.end)})} onImport={openImport} onOccupancy={()=>setShowOccupancy(true)} />
+            <Toolbar onDraw={()=>{setDrawSpace(true);setIsDemarcating(true)}} onShop={()=>setEditor({initial:objects.find(o=>o.name===navigation.end)})} onImport={openImport} onOccupancy={()=>setShowOccupancy(true)} />
             {isAdmin && showOccupancy && (
               <Suspense fallback={<span>Carregando ocupação…</span>}>
                 <OccupancyDialog catalog={catalog} manual={storeList} names={survey.names}
@@ -944,13 +950,27 @@ function Map() {
               </Suspense>
             )}
             <div className="center flex-1 min-h-0 w-full overflow-hidden rounded-xl shadow-sm bg-white">
-              <IndoorMapWrapper available={available} onEditShop={initial => setEditor({ initial })} />
+              <IndoorMapWrapper available={available} onEditShop={initial => setEditor({ initial })}
+                onDrawn={isAdmin && drawSpace ? draft => {
+                  const {x,y,width,height} = draft;
+                  const overlaps = (a:number,b:number,w:number,h:number) =>
+                    x < a+w && y < b+h && x+width > a && y+height > b;
+                  if (x<0 || y<0 || x+width>3329 || y+height>3600 ||
+                      Object.entries(catalog).some(([key,[,,a,b,w,h]]) => key.startsWith(activeSector+":") && overlaps(a,b,w,h)) ||
+                      storeList.some(s => s.sectorId===activeSector && s.x!=null && s.y!=null && overlaps(s.x,s.y,s.width??75,s.height??70))) {
+                    toast.error("Área fora da planta ou sobre outro espaço. Use o + existente ou demarque dentro dos limites.");
+                    return;
+                  }
+                  const code = "M"+crypto.randomUUID().replace(/-/g,"").toUpperCase();
+                  setEditor({initial:{...draft, id:"luc-"+activeSector+"-"+code, boxKeys:[activeSector+":"+code],
+                    drawn:true, unassigned:true, name:"", desc:"Demarcação sem LUC", categoryId:"", type:"box", sectorId:activeSector}});
+                } : undefined} />
             </div>
           </main>
           {navigation.end && isMobile && <MobileRouteDetails />}
         </div>
         {isAdmin && <ConfigModal onShop={id=>{setIsConfigModalOpen(false);setEditor({initial:allObjects.find(o=>o.id===id)})}} />}
-        {isAdmin && editor && <ShopEditor available={available} mapVersion={survey.version} updateOptions={setOptions} initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar o cadastro."))} />}
+        {isAdmin && editor && <ShopEditor catalog={catalog} spaces={survey.spaces ?? {}} available={available} mapVersion={survey.version} updateOptions={setOptions} initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar o cadastro."))} />}
         {!isAdmin && loginOpen && <AdminLogin setup={setup} login={login} close={closeLogin} />}
       </NavigationContext.Provider>
     </MapDataContext.Provider>
