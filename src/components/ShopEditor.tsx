@@ -1,3 +1,4 @@
+import {PhotoEditor} from "./ShopPhotos";
 import CategoryPicker from "./CategoryPicker";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
@@ -7,6 +8,8 @@ import { FiInfo, FiNavigation } from "react-icons/fi";
 import { SECTORS, type ObjectItem, type Category } from "@/utils/types";
 
 type Profile = {
+  photos?:string[];
+  publishPhotos?:boolean;
   version: number;
   category?: string;
   instagram: string;
@@ -45,7 +48,9 @@ export default function ShopEditor({
   const [busy, wait] = useState(false);
   const [info, showInfo] = useState(false);
   const [original, remember] = useState<Profile>();
+  const [processing,processPhoto]=useState(false);
   const dirty =
+    data?.photos !== original?.photos || data?.publishPhotos !== original?.publishPhotos ||
     data?.instagram !== original?.instagram ||
     data?.whatsapp !== original?.whatsapp ||
     (data?.category ?? shop?.categoryId) !==
@@ -95,7 +100,7 @@ export default function ShopEditor({
       onCancel={(e) => {
         e.preventDefault();
         if (info) showInfo(false);
-        else if (!busy && canLeave()) close();
+        else if (!busy && !processing && canLeave()) close();
       }}
       className="m-auto w-[94vw] max-w-lg max-h-[92dvh] rounded-2xl text-slate-800 shadow-xl backdrop:bg-slate-950/50"
     >
@@ -109,7 +114,7 @@ export default function ShopEditor({
         </h2>
         <button
           className="p-3 text-emerald-800 font-bold"
-          disabled={busy}
+          disabled={busy||processing}
           onClick={() => {
             if (canLeave()) close();
           }}
@@ -158,7 +163,7 @@ export default function ShopEditor({
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-sm">
               <button
-                disabled={busy}
+                disabled={busy||processing}
                 className="text-emerald-800 min-h-11"
                 onClick={() => {
                   if (canLeave()) pick(undefined);
@@ -168,7 +173,7 @@ export default function ShopEditor({
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy||processing}
                 onClick={() => showInfo(!info)}
                 className="flex items-center gap-1 rounded-lg px-2 min-h-11 font-semibold bg-blue-50 text-blue-800"
               >
@@ -219,6 +224,7 @@ export default function ShopEditor({
                 className="grid gap-4"
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if(processing||busy)return;
                   const instagram = data.instagram.trim().replace(/^@/, "");
                   const digits = data.whatsapp.replace(/\D/g, "");
                   const whatsapp = digits
@@ -252,6 +258,8 @@ export default function ShopEditor({
                       brand: shop.brand || shop.name,
                       version: data.version,
                       publishContacts: true,
+                      photos:data.photos,
+                      publishPhotos:data.publishPhotos,
                       category: data.category ?? shop.categoryId,
                       instagram,
                       whatsapp,
@@ -265,6 +273,7 @@ export default function ShopEditor({
                   }
                 }}
               >
+                <PhotoEditor photos={data.photos??[]} published={!!data.publishPhotos} busy={busy||processing} wait={processPhoto} change={(photos,publishPhotos)=>set(prev=>prev&&({...prev,photos,publishPhotos}))}/>
                 <CategoryPicker options={categories} update={updateOptions} value={data.category ?? shop.categoryId} change={category=>set({...data,category})}/>
                 <label className="font-semibold">
                   Instagram
@@ -294,10 +303,10 @@ export default function ShopEditor({
                   pode editar.
                 </p>
                 <button
-                  disabled={busy}
+                  disabled={busy||processing}
                   className="bg-emerald-800 text-white rounded-lg py-3 font-bold"
                 >
-                  {busy ? "Salvando…" : "Salvar alterações"}
+                  {processing?"Preparando foto…":busy ? "Salvando…" : "Salvar alterações"}
                 </button>
               </form>
             )}

@@ -14,12 +14,16 @@ COPY . .
 
 # Compila para produção gerando a pasta /dist
 RUN npm run build
+# Only sharp and its production dependencies are needed by the photo encoder.
+RUN mkdir /photo_modules && cd node_modules && cp -R sharp @img color color-convert color-name color-string simple-swizzle is-arrayish detect-libc semver /photo_modules/
 
 # Estágio 2: Nginx Alpine de alta performance
 FROM nginx:alpine
 
 RUN apk add --no-cache libstdc++
 COPY --from=builder /usr/local/bin/node /usr/local/bin/node
+COPY --from=builder /photo_modules /app/node_modules
+RUN node -e "require('/app/node_modules/sharp')"
 COPY server/*.mjs server/initial.json /app/server/
 COPY src/assets/luc.json src/assets/db.json /app/src/assets/
 

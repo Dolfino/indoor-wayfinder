@@ -1,3 +1,4 @@
+import { photos } from "./photos.mjs";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 const { categories, objects } = JSON.parse(
@@ -53,7 +54,9 @@ export function profiles(db, catalog) {
       ? names[match[1] + ":" + match[2]]
       : objects.find((o) => o.id === id)?.name;
   }
+  const gallery=photos(db,brandOf);
   return {
+    gallery,
     options,
     manage(body, latest, send) {
       const { action, id, previous } = body;
@@ -143,7 +146,7 @@ export function profiles(db, catalog) {
           .map((r) => [r.id, r.category]),
       );
     },
-    handle(body, latest, send) {
+    handle(body, latest, send, images) {
       const { id, brand, category, instagram, whatsapp, version } = body;
       if (typeof id !== "string" || !brand || typeof brand !== "string")
         return send(400);
@@ -156,7 +159,7 @@ export function profiles(db, catalog) {
           return send(
             200,
             row?.brand === brand
-              ? row
+              ? {...row,...gallery.fields(id,brand)}
               : { version: current, instagram: "", whatsapp: "" },
           );
         if (version !== current) return send(409);
@@ -180,6 +183,7 @@ export function profiles(db, catalog) {
           (whatsapp && !/^\+[1-9]\d{9,14}$/.test(whatsapp))
         )
           return send(400);
+        if(images && !gallery.replace(id,brand,images,body.publishPhotos===true))return send(400);
         upsert.run(id, brand, category, instagram, whatsapp, current + 1);
         if (body.publishContacts === true)
           db.prepare(

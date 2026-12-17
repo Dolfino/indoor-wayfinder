@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { preparePhotos } from "./photos.mjs";
 import { profiles } from "./profiles.mjs";
 import { occupancy } from "./occupancy.mjs";
 
@@ -166,6 +167,16 @@ export function wayfinder({ directory, origin, initial = {} }) {
         if (action === "session") return send(authenticated ? 200 : 401);
         if (action === "history")
           return authenticated ? send(200, history()) : send(401);
+        if(action==="gallery"){
+          const params=new URL(req.url,origin).searchParams;
+          return send(200,shops.gallery.publicKeys(params.get("id"),params.get("brand"),latest));
+        }
+        if(action.startsWith("photo/")){
+          const bytes=shops.gallery.read(action.slice(6),authenticated,latest);
+          if(!bytes)return send(404);
+          res.writeHead(200,{"Content-Type":"image/webp","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"});
+          return res.end(bytes);
+        }
         if (action === "contact") {
           const params = new URL(req.url, origin).searchParams;
           return send(200, shops.contact(params.get("id"), params.get("brand"), latest));
@@ -242,7 +253,14 @@ export function wayfinder({ directory, origin, initial = {} }) {
       }
       if (!sessions.has(id)) return send(401);
       if (action === "category") return shops.manage(body, latest, send);
-      if (action === "profile") return shops.handle(body, latest, send);
+      if (action === "profile") {
+        let images;
+        if(body.photos!==undefined){
+          try { images=await preparePhotos(body.photos); } catch {return send(400);}
+          if(!(sessions.get(id)>Date.now()))return send(401);
+        }
+        return shops.handle(body,latest,send,images);
+      }
       if (action === "occupancy") return send(attendance.save(body));
       if (!["publish", "restore"].includes(action)) return send(404);
       return send(publish(body, action === "restore"));

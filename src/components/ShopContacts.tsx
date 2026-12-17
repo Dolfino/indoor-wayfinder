@@ -1,3 +1,4 @@
+import { Gallery } from "./ShopPhotos";
 import { useEffect, useState } from "react";
 import { FaInstagram, FaWhatsapp } from "react-icons/fa6";
 import type { ObjectItem } from "@/utils/types";
@@ -22,10 +23,11 @@ export default function ShopContacts({ shop }: { shop?: ObjectItem | null }) {
   }, [route]);
   if (!route || result?.route !== route) return null;
   const {instagram, whatsapp} = result.contact;
-  if (!instagram && !whatsapp) return null;
+
   const style = "flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-semibold text-white";
   return (
     <div className="flex flex-wrap gap-2 p-3 pt-1">
+      {shop && <Gallery shop={shop}/>}
       {instagram && <a className={style+" bg-pink-700 hover:bg-pink-800"}
         href={"https://www.instagram.com/"+encodeURIComponent(instagram)+"/"}
         target="_blank" rel="noopener noreferrer">

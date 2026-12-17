@@ -1,4 +1,5 @@
 import test from "node:test";
+import sharp from "sharp";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -100,6 +101,30 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   assert.equal((await request("category",{action:"delete",id,previous:"Sapatos"},cookie)).status,423);
   const free=await (await request("category",create,cookie)).json();
   assert.equal((await request("category",{action:"delete",id:free.id,previous:create.name},cookie)).status,200);
+  const jpeg=await sharp({create:{width:1200,height:900,channels:3,background:"green"}}).jpeg().toBuffer();
+  const photo="data:image/jpeg;base64,"+jpeg.toString("base64");
+  const album={...update,version:4,category:combo,photos:[photo,photo,photo]};
+  const gallery=route.replace("contact","gallery");
+  assert.equal((await request("profile",{...album,photos:Array(4).fill(photo)},cookie)).status,400);
+  assert.equal((await request("profile",{...album,photos:["data:image/jpeg;base64,YQ=="]},cookie)).status,400);
+  assert.equal((await request("profile",album,cookie)).status,200);
+  const keys=(await (await request("profile",{id:profile.id,brand:profile.brand},cookie)).json()).photos;
+  assert.equal(keys.length,3);
+  assert.deepEqual(await (await request(gallery)).json(),[]);
+  assert.equal((await request("photo/"+keys[0])).status,404);
+  assert.equal((await request("photo/"+keys[0],undefined,cookie)).status,200);
+  const publish={...album,photos:keys,publishPhotos:true,version:5};
+  assert.equal((await request("profile",publish)).status,401);
+  assert.equal((await request("profile",publish,cookie)).status,200);
+  assert.deepEqual(await (await request(gallery)).json(),keys);
+  const fileResponse=await request("photo/"+keys[0]);
+  assert.equal(fileResponse.headers.get("content-type"),"image/webp");
+  const bytes=Buffer.from(await fileResponse.arrayBuffer());
+  assert.ok(bytes.length<=90*1024);
+  assert.equal((await sharp(bytes).metadata()).width,960);
+  assert.equal((await request("profile",{...publish,version:6,photos:keys.slice(1),publishPhotos:false},cookie)).status,200);
+  assert.equal((await request("photo/"+keys[0],undefined,cookie)).status,404);
+  assert.equal((await request("photo/"+keys[1])).status,404);
   assert.ok(!JSON.stringify(publicData).includes(profile.instagram));
   assert.ok(!JSON.stringify(publicData).includes(profile.whatsapp));
   assert.equal(

@@ -4,6 +4,7 @@ import {
   StoreType,
   SECTOR_META_MAP,
 } from "@/utils/types";
+import { Gallery } from "./ShopPhotos";
 import { FiNavigation, FiEdit2, FiArrowRight } from "react-icons/fi";
 import { Dialog, DialogBody, DialogHeader } from "./ui/Dialog";
 
@@ -51,7 +52,7 @@ function ObjectItemDetailsDialog({
           </div>
         </DialogHeader>
         <DialogBody>
-          <div className="mb-8">
+          <div className="mb-12">
             <p className="text-xl font-bold text-gray-900">
               {meta.isAccessOrService ? `${meta.icon} ` : ""}
               {object.name}
@@ -80,6 +81,7 @@ function ObjectItemDetailsDialog({
                 Posição: ({object.x}, {object.y}) • {object.width}×{object.height}px
               </p>
             )}
+            {open && <div className="mt-3"><Gallery shop={object}/></div>}
           </div>
           <div className="inline-flex rounded-md right-0 bottom-0 p-3 absolute gap-2 items-center">
             {onEditStore && (
