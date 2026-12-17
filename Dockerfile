@@ -25,7 +25,7 @@ COPY --from=builder /usr/local/bin/node /usr/local/bin/node
 COPY --from=builder /photo_modules /app/node_modules
 RUN node -e "require('/app/node_modules/sharp')"
 COPY server/*.mjs server/initial.json /app/server/
-COPY src/assets/luc.json src/assets/db.json /app/src/assets/
+COPY src/assets/luc.json src/assets/db.json src/assets/spaceSuggestions.ts /app/src/assets/
 COPY src/utils/survey.ts /app/src/utils/
 COPY package.json /app/
 

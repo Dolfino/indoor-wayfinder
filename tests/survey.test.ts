@@ -1,10 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import suggestions from "../src/assets/spaceSuggestions.ts";
 import {
   compare,
+  withSpaces,
+  spaceAddress,
+  spaceCode,
   surveyStores,
   type Catalog,
 } from "../src/utils/survey.ts";
+
+test("Sugestões dos cinco setores preservam a numeração e respeitam demarcações manuais", () => {
+  const available = withSpaces({}, {});
+  for (const sector of ["verde", "azul", "amarelo", "roxo", "branco"]) {
+    const keys = Object.keys(suggestions).filter(key => key.startsWith(sector + ":"));
+    assert.ok(keys.length > 0);
+    for (const key of keys) {
+      assert.deepEqual(available[key], suggestions[key].slice(0, 6));
+      assert.equal(spaceCode(key, {}), "LUC a confirmar");
+      assert.equal(spaceAddress(key, available, {}).number, suggestions[key][6]);
+    }
+    const key = keys[0];
+    const manual = { street: "Rua A", number: "10", cell: available[key] };
+    assert.equal(withSpaces({}, { [sector + ":manual"]: manual })[key], undefined);
+    assert.ok(withSpaces({}, { "outro:manual": manual })[key]);
+  }
+});
 
 const catalog: Catalog = {
   "verde:ABC1107": ["Rua A", "BOX", 100, 100, 30, 50],

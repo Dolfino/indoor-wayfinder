@@ -24,7 +24,7 @@ test("Demarcação sem LUC, endereços e união de loja e quiosque são persiste
   const post = (route,body) => fetch(url+route,{method:"POST",headers:{origin,cookie,"content-type":"application/json"},body:JSON.stringify(body)});
   const state = async () => (await fetch(url+"state")).json();
   const key = "verde:M"+"B".repeat(32);
-  const drawing = {kind:"QUIOSQUE",x:1845,y:2807,width:21,height:22};
+  const drawing = {kind:"QUIOSQUE",x:1900,y:2807,width:21,height:22};
   const create = {id:"luc-"+key.replace(":","-"),brand:"Modelo",displayName:"Modelo",version:0,mapVersion:0,
     boxKeys:[key],category:"",instagram:"",whatsapp:"",drawing,addresses:{[key]:{street:"Rua Teste",number:"A1"}}};
   const save = async changes => (await post("profile",{...create,...changes})).status;
@@ -33,6 +33,7 @@ test("Demarcação sem LUC, endereços e união de loja e quiosque são persiste
   cookie = login.headers.get("set-cookie").split(";")[0];
   assert.equal(await save({drawing:{...drawing,x:-1}}),400);
   assert.equal(await save({drawing:{...drawing,x:1814}}),412);
+  assert.equal(await save({drawing:{...drawing,x:1845}}),412);
   assert.equal(await save({addresses:{}}),400);
   assert.equal(await save({instagram:"bad name"}),400);
   assert.deepEqual((await state()).spaces,{});
@@ -61,6 +62,13 @@ test("Demarcação sem LUC, endereços e união de loja e quiosque são persiste
   assert.equal(stores(await state()).find(o=>o.id==="luc-verde-APCBR1250").address,"Av. Teste, 1250 B");
   assert.equal((await post("restore",{version:4,restore:1})).status,200);
   assert.deepEqual((await state()).spaces,{});
+  const pendingKey="verde:ESTEIRAB";
+  const pendingShop={id:"luc-verde-ESTEIRAB",boxKeys:[pendingKey],drawing:undefined,mapVersion:5};
+  assert.equal(await save({...pendingShop,addresses:{}}),400);
+  assert.equal(await save({...pendingShop,addresses:{[pendingKey]:{street:"Rua Teste",number:"123"}}}),200);
+  const registered = stores(await state())[0];
+  assert.equal(registered.address,"Rua Teste, 123");
+  assert.ok(!registered.name.includes("ESTEIRAB"));
 });
 
 test("Boxes vizinhos compartilham a ficha, com separação, proteção e reversão", async t => {

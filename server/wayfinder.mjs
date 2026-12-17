@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { preparePhotos } from "./photos.mjs";
 import { profiles } from "./profiles.mjs";
 import { occupancy } from "./occupancy.mjs";
-import { adjacent, surveyStores, withSpaces } from "../src/utils/survey.ts";
+import { adjacent, surveyStores, withSpaces, pendingLocation } from "../src/utils/survey.ts";
 
 const derive = promisify(scrypt);
 const token = () => randomBytes(32).toString("hex");
@@ -131,6 +131,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
         new Set(keys).size !== keys.length || keys.some(k => typeof k !== "string" || !allowed(k,catalog) ||
           k.split(":")[0] !== keys[0].split(":")[0])) return 400;
     const root = keys[0];
+    if (keys.some(k => pendingLocation(k) && (!spaces[k]?.street || !spaces[k]?.number))) return 400;
     if (body.id !== "luc-"+root.replace(":","-") || typeof body.brand !== "string" ||
         !body.brand.trim() || body.brand.length > 100 || /[\p{Cc}\p{Cf}]/u.test(body.brand)) return 400;
     if (names[root] ? names[root] !== body.brand : body.brand !== body.displayName) return 409;

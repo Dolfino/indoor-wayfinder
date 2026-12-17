@@ -1,6 +1,6 @@
 import {PhotoEditor} from "./ShopPhotos";
 import BoxPicker from "./BoxPicker";
-import {spaceAddress, spaceCode, type Catalog, type Spaces, type Address} from "@/utils/survey";
+import {spaceAddress, spaceCode, pendingLocation, type Catalog, type Spaces, type Address} from "@/utils/survey";
 import CategoryPicker from "./CategoryPicker";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
@@ -72,7 +72,7 @@ export default function ShopEditor({
   if (root && drawing) visibleSpaces[root] = {cell:cells[root],street:"",number:""};
   for (const [key,address] of Object.entries(data?.addresses ?? {})) visibleSpaces[key] = {...visibleSpaces[key],...address};
   const selected = data?.boxKeys ?? (shop ? [shop.id] : []);
-  const edits = Object.fromEntries(Object.entries(data?.addresses ?? {}).filter(([key])=>selected.includes(key)));
+  const edits: Record<string,Address> = Object.fromEntries(Object.entries(data?.addresses ?? {}).filter(([key])=>selected.includes(key)));
   function addressFor(key:string):Address {
     if (cells[key]) return spaceAddress(key,cells,visibleSpaces);
     const [street="",number=""] = shop?.address?.split(/,\s*/) ?? [];
@@ -236,6 +236,9 @@ export default function ShopEditor({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if(processing||busy)return;
+                  for (const key of selected) {
+                    if (pendingLocation(key) && !spaces[key]) edits[key] = addressFor(key);
+                  }
                   const displayName = data.displayName?.trim().replace(/\s+/g, " ");
                   if (!displayName || displayName.length > 100 || /[\p{Cc}\p{Cf}]/u.test(displayName))
                     return fail("Informe um nome válido de até 100 caracteres.");
@@ -315,10 +318,11 @@ export default function ShopEditor({
                 </label>}
                 {selected.map(key=>{
                   const address = addressFor(key);
-                  const required = !!drawing || !!data.addresses?.[key];
+                  const required = !!drawing || !!data.addresses?.[key] || !!pendingLocation(key);
                   const update = (value:Address) => set({...data,addresses:{...data.addresses,[key]:value}});
                   return <fieldset key={key} disabled={busy} className="min-w-0">
                     {data.boxKeys && <legend className="text-sm font-semibold text-emerald-800 mb-1">{spaceCode(key,visibleSpaces)}</legend>}
+                    {pendingLocation(key) && <p className="text-sm text-slate-600 mb-2">{pendingLocation(key)}. Confira a rua e o número no local antes de salvar.</p>}
                     <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
                       <label className="font-semibold min-w-0">Rua
                         <input className={input} placeholder="Rua ou avenida" required={required} maxLength={100} value={address.street}
