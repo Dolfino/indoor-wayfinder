@@ -10,6 +10,56 @@ import { DatabaseSync } from "node:sqlite";
 import { wayfinder } from "../server/wayfinder.mjs";
 import { surveyStores, withSpaces } from "../src/utils/survey.ts";
 
+test("Publicação por setor, conflitos e recuperação privada de ficha arquivada",async t=>{
+  const directory=mkdtempSync(join(tmpdir(),"mall-sync-"));
+  const origin="http://127.0.0.1:4186";
+  const db=JSON.parse(readFileSync(new URL("../src/assets/db.json",import.meta.url),"utf8"));
+  const initial=JSON.parse(readFileSync(new URL("../server/initial.json",import.meta.url),"utf8"));
+  const server=wayfinder({directory,origin,initial}).listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(async()=>{server.close();await once(server,"close");rmSync(directory,{recursive:true,force:true})});
+  const url="http://127.0.0.1:"+server.address().port+"/api/wayfinder/";
+  let cookie="";
+  const request=(route,body=undefined)=>fetch(url+route,{method:body?"POST":"GET",headers:{cookie,origin,"content-type":"application/json"},body:JSON.stringify(body)});
+  const state=async()=> (await fetch(url+"state")).json();
+  assert.equal((await request("archives")).status,401);
+  for(const route of ["recover","infrastructure"])assert.equal((await request(route,{})).status,401);
+  const auth=await request("login",{password:randomUUID(),code:readFileSync(join(directory,"ativacao.txt"),"utf8")});
+  cookie=auth.headers.get("set-cookie").split(";")[0];
+  for(const sector of ["verde","azul","amarelo","roxo","branco"]){
+    const layout=Object.fromEntries(["objects","locationPoints","corridorLines"].map(group=>[group,
+      db[group].filter(o=>o.sectorId===sector&&!["box","loja","quiosque"].includes(o.type))]));
+    layout.locationPoints[0].name="Entrada "+sector;
+    const body={version:0,sector,layout};
+    assert.equal((await request("infrastructure",body)).status,200,sector);
+    assert.equal((await request("infrastructure",body)).status,409);
+    assert.equal((await request("infrastructure",{...body,version:1,layout:{...layout,locationPoints:[]}})).status,400);
+    assert.equal((await state()).layouts[sector].locationPoints[0].name,"Entrada "+sector);
+  }
+  const keys=["verde:RDRJM1263","verde:RSNJG1264"];
+  const shop={id:"cf-custom-1793385904686",brand:"Loja Nova Sul"};
+  const photo=await sharp({create:{width:100,height:100,channels:3,background:"red"}}).jpeg().toBuffer();
+  const fields={category:"cat-fem",instagram:"testeloja",whatsapp:"",publishContacts:true};
+  assert.equal((await request("profile",{...shop,...fields,version:0,displayName:"Teste Sul",publishPhotos:true,photos:["data:image/jpeg;base64,"+photo.toString("base64")]})).status,200);
+  assert.equal((await request("release",{...shop,keys,version:1,mapVersion:0})).status,200);
+  const [entry]=await (await request("archives")).json();
+  assert.equal(entry.name,"Teste Sul");
+  const recover={archiveId:entry.id,mapVersion:1};
+  assert.equal((await request("recover",recover)).status,200);
+  assert.equal((await request("recover",recover)).status,409);
+  const profile=await (await request("profile",shop)).json();
+  assert.equal(profile.instagram,fields.instagram);
+  assert.equal(profile.photos.length,1);
+  assert.equal((await fetch(url+"photo/"+profile.photos[0])).status,404);
+  assert.deepEqual(await (await fetch(url+"contact?"+new URLSearchParams(shop))).json(),{});
+  assert.equal((await state()).displayNames[shop.id],"Teste Sul");
+  assert.equal((await request("release",{...shop,keys,version:profile.version,mapVersion:2})).status,200);
+  const [again]=await (await request("archives")).json();
+  assert.equal((await request("publish",{version:3,changes:{[keys[0]]:"Outra marca"}})).status,200);
+  assert.equal((await request("recover",{archiveId:again.id,mapVersion:4})).status,412);
+  assert.equal((await state()).names[keys[0]],"Outra marca");
+});
+
 test("Liberar Loja Nova Sul devolve dois boxes independentes e impede reutilização dos contatos", async t => {
   const directory = mkdtempSync(join(tmpdir(),"mall-release-"));
   const origin = "http://127.0.0.1:4186";
@@ -405,6 +455,7 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   await start();
   const state = await (await request("state")).json();
   assert.deepEqual(state, {
+    layouts: {},
     displayNames: { [profile.id]: "Farmácia Central" },
     links: {},
     spaces: {},

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import type { Names, Survey } from "./survey";
+import type { Layouts } from "./useInfrastructure";
 
 import type { Category } from "./types";
 type State = { spaces?: Survey["spaces"]; links?: Names; displayNames?: Names; options?: Category[]; categories?: Record<string,string>; admin: boolean; setup: boolean; version: number; names: Names };
+class SessionExpired extends Error {}
 export async function api<T>(route: string, body?: unknown): Promise<T> {
   const response = await fetch("/api/wayfinder/" + route, {
     cache: "no-store",
@@ -21,7 +23,7 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
     !response.headers.get("content-type")?.includes("application/json")
   ) {
     if (response.status === 401)
-      throw Error(
+      throw new SessionExpired(
         route === "login"
           ? "Senha ou código inválido."
           : "Sessão expirada. Entre novamente.",
@@ -32,6 +34,9 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
     if (response.status === 423 && route==="profile") throw Error("A outra ficha tem dados cadastrados ou foi selecionada parcialmente. Abra a ficha que deseja preservar e confira os boxes.");
     if (response.status === 412 && route==="profile") throw Error("A área cobre outro espaço. Use o + existente ou redesenhe dentro dos limites.");
     if (response.status === 422 && route==="profile") throw Error("Selecione espaços vizinhos, sem deixar intervalos entre eles.");
+    if (route==="recover" && response.status===412) throw Error("O espaço foi ocupado ou alterado. Nenhum cadastro foi substituído.");
+    if (route==="recover" && response.status===409) throw Error("O mapa mudou. Atualize a página antes de recuperar a ficha.");
+    if (route==="infrastructure") throw Error(response.status===409?"Outro aparelho publicou uma versão mais recente. O rascunho foi mantido.":response.status===412?"Uma demarcação cobre uma loja. Confira a planta.":"Confira os pontos, acessos e corredores. O setor precisa de pelo menos um ponto e um trecho.");
     if (response.status === 409)
       throw Error(
         "O mapa foi alterado. Feche e reabra a importação para comparar novamente.",
@@ -45,6 +50,7 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
   return response.json();
 }
 export function useSharedSurvey(param: string | null) {
+  const [layouts,setLayouts]=useState<Layouts>({});
   const [options,setOptions]=useState<Category[]>();
   const [shopCategories,setShopCategories]=useState<Record<string,string>>({});
   const [displayNames,setDisplayNames]=useState<Names>({});
@@ -59,15 +65,20 @@ export function useSharedSurvey(param: string | null) {
   const [showSurvey, setShowSurvey] = useState(false);
   const seq = useRef(0);
   const first = useRef(param);
+  const disconnected = useRef(false);
+  const adminSession = useRef(false);
   const refresh = useCallback(
     async (force = false) => {
       const n = ++seq.current;
-      const state = await api<State>("state");
+      const state = await api<State & {layouts?:Layouts}>("state");
       if (n !== seq.current) return;
+      setLayouts(old=>JSON.stringify(old)===JSON.stringify(state.layouts ?? {})?old:state.layouts ?? {});
       setSetup(state.setup);
       setDisplayNames(prev => JSON.stringify(prev) === JSON.stringify(state.displayNames ?? {}) ? prev : state.displayNames ?? {});
       setOptions(prev=>JSON.stringify(prev)===JSON.stringify(state.options)?prev:state.options);
       setShopCategories(prev=>JSON.stringify(prev)===JSON.stringify(state.categories??{})?prev:state.categories??{});
+      disconnected.current = false;
+      adminSession.current = state.admin;
       setAdmin(state.admin);
       if (!state.admin) setShowSurvey(false);
       if (state.admin) setLoginOpen(false);
@@ -94,6 +105,7 @@ export function useSharedSurvey(param: string | null) {
         if (key.startsWith("mall:shop-draft:")) sessionStorage.removeItem(key);
     } catch { /* Storage may be disabled. */ }
     ++seq.current;
+    adminSession.current = false;
     setAdmin(false);
     setShowSurvey(false);
     setLoginOpen(false);
@@ -115,9 +127,18 @@ export function useSharedSurvey(param: string | null) {
   }
   useEffect(() => {
     const sync = () =>
-      refresh().catch(() => {
-        setAdmin(false);
-        setShowSurvey(false);
+      refresh().catch((error) => {
+        // A network failure on camera return does not revoke the session.
+        if (error instanceof SessionExpired) {
+          adminSession.current = false;
+          setAdmin(false);
+          setShowSurvey(false);
+          return;
+        }
+        if (adminSession.current && !disconnected.current) {
+          toast.warn("Sem comunicação com o mapa. Confira a conexão antes de salvar.");
+          disconnected.current = true;
+        }
         if (first.current !== null) {
           first.current = null;
           toast.error(
@@ -172,6 +193,7 @@ export function useSharedSurvey(param: string | null) {
     toast.success("Alterações publicadas no mapa compartilhado.");
   }
   return {
+    layouts,
     displayNames,
     isAdmin,
     options: isAdmin ? options : undefined, setOptions,

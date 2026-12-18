@@ -1,3 +1,4 @@
+import type {LayoutControls} from "@/utils/useInfrastructure";
 import React, { useContext, useState, useEffect } from "react";
 import {
 
@@ -35,8 +36,8 @@ import { toast } from "react-toastify";
 
 import AdminCenter,{commercial,type ActiveTab} from "./AdminCenter";
 
-function ConfigModal({onShop,available,onDraw,onImport,onOccupancy}:{
-  onShop:(shop:ObjectItem)=>void; available:ObjectItem[]; onDraw:()=>void; onImport:()=>void; onOccupancy:()=>void;
+function ConfigModal({sync,mapVersion,refresh,onShop,available,onDraw,onImport,onOccupancy}:{
+  sync:LayoutControls;mapVersion:number;refresh:()=>Promise<void>;onShop:(shop:ObjectItem)=>void; available:ObjectItem[]; onDraw:()=>void; onImport:()=>void; onOccupancy:()=>void;
 }) {
   const {
     activeSector,
@@ -253,10 +254,10 @@ function ConfigModal({onShop,available,onDraw,onImport,onOccupancy}:{
 
     if (formId) {
       updateStore(payload);
-      toast.success(`"${payload.name}" atualizado com sucesso!`);
+      toast.success(`"${payload.name}" atualizado no rascunho.`);
     } else {
       addStore(payload);
-      if (!localShopKey(payload)) toast.success(`"${payload.name}" cadastrado com sucesso!`);
+      if (!localShopKey(payload)) toast.success(`"${payload.name}" salvo no rascunho.`);
     }
 
     resetForm();
@@ -389,7 +390,7 @@ function ConfigModal({onShop,available,onDraw,onImport,onOccupancy}:{
   );
 
   return (
-    <AdminCenter tab={activeTab} sector={activeSector} shops={shops} available={available.filter(o=>o.sectorId===activeSector)}
+    <AdminCenter sync={sync} mapVersion={mapVersion} refresh={refresh} tab={activeTab} sector={activeSector} shops={shops} available={available.filter(o=>o.sectorId===activeSector)}
       onShop={onShop} onDraw={onDraw} onImport={onImport} onOccupancy={onOccupancy}
       go={tab=>{resetForm();resetPointForm();setActiveTab(tab)}}
       switchSector={sector=>{setActiveSector(sector);resetForm();resetPointForm();if(activeTab==="form")setActiveTab("list");if(activeTab==="point-form")setActiveTab("points")}}

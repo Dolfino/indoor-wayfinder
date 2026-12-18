@@ -1,3 +1,4 @@
+import {useInfrastructure} from "@/utils/useInfrastructure";
 import { useSharedSurvey } from "@/utils/useSharedSurvey";
 import AdminLogin from "@/components/AdminLogin";
 import { createContext, lazy, Suspense, useEffect, useMemo, useState } from "react";
@@ -23,7 +24,7 @@ import IndoorMapWrapper from "@/components/IndoorMapWrapper";
 import MobileRouteDetails from "@/components/MobileRouteDetails";
 import Toolbar from "@/components/Toolbar";
 import Sidebar from "@/components/Sidebar";
-import ShopEditor from "@/components/ShopEditor";
+import ShopEditor, {resumePhotoEditor} from "@/components/ShopEditor";
 import ConfigModal from "@/components/ConfigModal/ConfigModal";
 import db from "@/assets/db.json";
 import {localShopKey} from "@/utils/localShop";
@@ -98,14 +99,6 @@ function loadStores(): ObjectItem[] {
   }));
 }
 
-function persistStores(stores: ObjectItem[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY_STORES, JSON.stringify(stores));
-  } catch {
-    /* ignore */
-  }
-}
-
 function loadLocations(): LocationPoint[] {
   let points: LocationPoint[] = [];
   try {
@@ -139,14 +132,6 @@ function loadLocations(): LocationPoint[] {
   });
 
   return points;
-}
-
-function persistLocations(points: LocationPoint[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY_LOCATIONS, JSON.stringify(points));
-  } catch {
-    /* ignore */
-  }
 }
 
 function loadCorridorLines(): CorridorLine[] {
@@ -184,14 +169,6 @@ function loadCorridorLines(): CorridorLine[] {
   return lines;
 }
 
-function persistCorridorLines(lines: CorridorLine[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY_CORRIDORS, JSON.stringify(lines));
-  } catch {
-    /* ignore */
-  }
-}
-
 function Map() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSector = normalizeSector(searchParams.get("sector") || "verde");
@@ -207,8 +184,10 @@ function Map() {
     setIsDemarcating(true);
   }
   const [editor,setEditor]=useState<{initial:ObjectItem}|null>(null);
-  const {displayNames,options,setOptions,shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
-  const [browserStores, setStoreList] = useState<ObjectItem[]>(loadStores);
+  const {layouts,displayNames,options,setOptions,shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
+  const [initialLayout]=useState(()=>({objects:loadStores(),locationPoints:loadLocations(),corridorLines:loadCorridorLines()}));
+  const {view,edit,controls}=useInfrastructure(initialLayout,layouts,isAdmin,refresh);
+  const {objects:browserStores,locationPoints:allLocationPoints,corridorLines:allCorridorLines}=view;
   const storeList = useMemo(() => browserStores.filter(o => !survey.spaces?.[o.id]?.released),
     [browserStores,survey.spaces]);
   // Retire a browser draft only once its shared rectangle has been confirmed.
@@ -222,8 +201,7 @@ function Map() {
         cell[4] !== o.width || cell[5] !== o.height;
     });
     if (remaining.length !== browserStores.length) {
-      setStoreList(remaining);
-      persistStores(remaining);
+      edit({objects:remaining});
     }
   }, [survey.spaces,browserStores]);
   const [showOccupancy,setShowOccupancy] = useState(false);
@@ -248,12 +226,10 @@ function Map() {
   const [editingStore, setEditingStore] = useState<ObjectItem | null>(null);
 
   // CRUD Pontos de Localização ("Você está aqui" - Todos os setores)
-  const [allLocationPoints, setAllLocationPoints] = useState<LocationPoint[]>(loadLocations);
   const [isAddingPoint, setIsAddingPoint] = useState(false);
   const [editingLocationPoint, setEditingLocationPoint] = useState<LocationPoint | null>(null);
 
   // CRUD Retas de Corredores (Todos os setores)
-  const [allCorridorLines, setAllCorridorLines] = useState<CorridorLine[]>(loadCorridorLines);
   const [isDrawingCorridor, setIsDrawingCorridor] = useState(false);
   const [showCorridorLines, setShowCorridorLines] = useState(false);
 
@@ -350,7 +326,17 @@ function Map() {
     setPendingCrossSectorRoute(null);
     setNavigation(prev => ({ ...prev, end: "" }));
     rebuildGraphForSector(activeSector);
-  }, [survey.version, displayNames]);
+  }, [survey.version, displayNames, layouts, isAdmin]);
+
+  useEffect(() => {
+    if (isAdmin && survey.version >= 0 && !editor) {
+      const initial=resumePhotoEditor(survey.version);
+      if(initial) {
+        setEditor({initial});
+        toast.info("Ficha reaberta. Confira as fotos antes de salvar. Se faltar uma, tire novamente ou use a galeria.",{toastId:"camera-resume"});
+      }
+    }
+  },[isAdmin,survey.version,editor]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -554,23 +540,7 @@ function Map() {
       setNavigation((prev) => ({ ...prev, start: locationPoints[0].id }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Sincroniza automaticamente com src/assets/db.json quando em ambiente de desenvolvimento
-  useEffect(() => {
-    if (!isAdmin || !import.meta.env.DEV) return;
-    fetch("/api/sync-db", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        objects: browserStores,
-        locationPoints: allLocationPoints,
-        corridorLines: allCorridorLines,
-      }),
-    }).catch(() => {
-      /* ignore in production */
-    });
-  }, [browserStores, allLocationPoints, allCorridorLines]);
+  }, [view]);
 
   useEffect(() => {
     setSearchParams({
@@ -587,8 +557,7 @@ function Map() {
       sectorId: store.sectorId || activeSector,
     } as ObjectItem;
     const updated = [...browserStores, newStore];
-    setStoreList(updated);
-    persistStores(updated);
+    edit({objects:updated});
     if (isAdmin && localShopKey(newStore)) {
       setIsConfigModalOpen(false);
       setEditor({initial:newStore});
@@ -609,8 +578,7 @@ function Map() {
     const updated = browserStores.map((s) =>
       s.id === normalized.id ? normalized : s
     );
-    setStoreList(updated);
-    persistStores(updated);
+    edit({objects:updated});
     rebuildGraphForSector(
       activeSector,
       updated,
@@ -621,8 +589,7 @@ function Map() {
 
   function deleteStore(storeId: string) {
     const updated = browserStores.filter((s) => s.id !== storeId);
-    setStoreList(updated);
-    persistStores(updated);
+    edit({objects:updated});
     rebuildGraphForSector(
       activeSector,
       updated,
@@ -636,8 +603,7 @@ function Map() {
     const updated = browserStores.filter(
       (s) => normalizeSector(s.sectorId) !== activeSector
     );
-    setStoreList(updated);
-    persistStores(updated);
+    edit({objects:updated});
     rebuildGraphForSector(
       activeSector,
       updated,
@@ -654,8 +620,7 @@ function Map() {
       sectorId: point.sectorId || activeSector,
     };
     const updated = [...allLocationPoints, newPoint];
-    setAllLocationPoints(updated);
-    persistLocations(updated);
+    edit({locationPoints:updated});
     const sectorPts = updated.filter(
       (p) => normalizeSector(p.sectorId) === activeSector
     );
@@ -676,15 +641,13 @@ function Map() {
     const updated = allLocationPoints.map((p) =>
       p.id === normalized.id ? normalized : p
     );
-    setAllLocationPoints(updated);
-    persistLocations(updated);
+    edit({locationPoints:updated});
     rebuildGraphForSector(activeSector, storeList, updated, allCorridorLines);
   }
 
   function deleteLocationPoint(pointId: string) {
     const updated = allLocationPoints.filter((p) => p.id !== pointId);
-    setAllLocationPoints(updated);
-    persistLocations(updated);
+    edit({locationPoints:updated});
     const sectorPts = updated.filter(
       (p) => normalizeSector(p.sectorId) === activeSector
     );
@@ -698,8 +661,7 @@ function Map() {
     const updated = allLocationPoints.filter(
       (p) => normalizeSector(p.sectorId) !== activeSector
     );
-    setAllLocationPoints(updated);
-    persistLocations(updated);
+    edit({locationPoints:updated});
     rebuildGraphForSector(activeSector, storeList, updated, allCorridorLines);
   }
 
@@ -712,8 +674,7 @@ function Map() {
       sectorId: activeSector,
     }));
     const updated = [...others, ...defaults];
-    setAllLocationPoints(updated);
-    persistLocations(updated);
+    edit({locationPoints:updated});
     rebuildGraphForSector(activeSector, storeList, updated, allCorridorLines);
   }
 
@@ -725,8 +686,7 @@ function Map() {
       sectorId: line.sectorId || activeSector,
     };
     const updated = [...allCorridorLines, newLine];
-    setAllCorridorLines(updated);
-    persistCorridorLines(updated);
+    edit({corridorLines:updated});
     rebuildGraphForSector(activeSector, storeList, allLocationPoints, updated);
   }
 
@@ -738,15 +698,13 @@ function Map() {
     const updated = allCorridorLines.map((l) =>
       l.id === normalized.id ? normalized : l
     );
-    setAllCorridorLines(updated);
-    persistCorridorLines(updated);
+    edit({corridorLines:updated});
     rebuildGraphForSector(activeSector, storeList, allLocationPoints, updated);
   }
 
   function deleteCorridorLine(lineId: string) {
     const updated = allCorridorLines.filter((l) => l.id !== lineId);
-    setAllCorridorLines(updated);
-    persistCorridorLines(updated);
+    edit({corridorLines:updated});
     rebuildGraphForSector(activeSector, storeList, allLocationPoints, updated);
   }
 
@@ -822,8 +780,7 @@ function Map() {
       }
     }
 
-    setAllCorridorLines(updated);
-    persistCorridorLines(updated);
+    edit({corridorLines:updated});
     rebuildGraphForSector(activeSector, storeList, allLocationPoints, updated);
   }
 
@@ -831,8 +788,7 @@ function Map() {
     const updated = allCorridorLines.filter(
       (l) => normalizeSector(l.sectorId) !== activeSector
     );
-    setAllCorridorLines(updated);
-    persistCorridorLines(updated);
+    edit({corridorLines:updated});
     rebuildGraphForSector(activeSector, storeList, allLocationPoints, updated);
   }
 
@@ -845,8 +801,7 @@ function Map() {
       sectorId: activeSector,
     }));
     const updated = [...others, ...defaults];
-    setAllCorridorLines(updated);
-    persistCorridorLines(updated);
+    edit({corridorLines:updated});
     rebuildGraphForSector(activeSector, storeList, allLocationPoints, updated);
   }
 
@@ -874,14 +829,7 @@ function Map() {
         }))
       : allCorridorLines;
 
-    setStoreList(nextStores);
-    persistStores(nextStores);
-
-    setAllLocationPoints(nextPoints);
-    persistLocations(nextPoints);
-
-    setAllCorridorLines(nextCorridors);
-    persistCorridorLines(nextCorridors);
+    edit({objects:nextStores,locationPoints:nextPoints,corridorLines:nextCorridors});
 
     const sectorPts = nextPoints.filter(
       (p) => normalizeSector(p.sectorId) === activeSector
@@ -1001,7 +949,7 @@ function Map() {
           </main>
           {navigation.end && isMobile && <MobileRouteDetails />}
         </div>
-        {isAdmin && <ConfigModal available={available} onDraw={startDrawing}
+        {isAdmin && <ConfigModal sync={controls(activeSector)} mapVersion={survey.version} refresh={refresh} available={available} onDraw={startDrawing}
           onImport={()=>{setIsConfigModalOpen(false);openImport()}}
           onOccupancy={()=>{setIsConfigModalOpen(false);setShowOccupancy(true)}}
           onShop={initial=>setEditor({initial})} />}

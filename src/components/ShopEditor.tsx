@@ -26,6 +26,17 @@ type Profile = {
 };
 const input =
   "mt-1 w-full rounded-lg border border-slate-300 p-3 text-base font-normal bg-white";
+const resumeKey = "mall:shop-draft:camera";
+export function resumePhotoEditor(mapVersion:number):ObjectItem | undefined {
+  try {
+    const raw=sessionStorage.getItem(resumeKey);
+    if (!raw) return;
+    const pending=JSON.parse(raw);
+    if(pending.mapVersion===mapVersion && pending.shop?.id) return pending.shop;
+    sessionStorage.removeItem(resumeKey);
+    toast.warn("O mapa mudou. Reabra o estabelecimento para conferir o cadastro.");
+  } catch { /* Browser storage is optional. */ }
+}
 export default function ShopEditor({
   catalog,spaces,
   available, mapVersion,
@@ -33,7 +44,7 @@ export default function ShopEditor({
   categories,
   updateOptions,
   initial,
-  close,
+  close:leave,
   saved,
 }: {
   catalog: Catalog;
@@ -57,6 +68,20 @@ export default function ShopEditor({
   const [draftStatus, status] = useState("");
   const brand = shop && (shop.sourceBrand || shop.brand || shop.name);
   const draftKey = shop ? "mall:shop-draft:" + JSON.stringify([shop.id,brand]) : "";
+  function prepareCamera() {
+    try {
+      if(dirty) sessionStorage.setItem(draftKey,JSON.stringify(data));
+      sessionStorage.setItem(resumeKey,JSON.stringify({shop:initial,mapVersion:openedVersion.current}));
+    } catch {
+      status("Não há espaço para guardar o rascunho. Salve antes de sair.");
+      return window.confirm("Não foi possível proteger o rascunho contra recarregamentos. Continuar mesmo assim?");
+    }
+    return true;
+  }
+  function close(){
+    try { sessionStorage.removeItem(resumeKey); } catch { /* Storage disabled. */ }
+    leave();
+  }
   function clearDraft() {
     try { sessionStorage.removeItem(draftKey); } catch { /* Storage disabled. */ }
     status("");
@@ -368,7 +393,7 @@ export default function ShopEditor({
                   Apague um contato para remover o botão. Só o administrador
                   pode editar.
                 </p>
-                <PhotoEditor photos={data.photos??[]} published={!!data.publishPhotos} busy={busy||processing} wait={processPhoto} change={(photos,publishPhotos)=>set(prev=>prev&&({...prev,photos,publishPhotos}))}/>
+                <PhotoEditor prepare={prepareCamera} photos={data.photos??[]} published={!!data.publishPhotos} busy={busy||processing} wait={processPhoto} change={(photos,publishPhotos)=>set(prev=>prev&&({...prev,photos,publishPhotos}))}/>
                 {!shop.unassigned && !shop.portalToSectorId && (shop.boxKeys || ["box","loja","quiosque"].includes(shop.type ?? "")) &&
                   <button type="button" disabled={busy||processing} onClick={releaseShop}
                     className="flex items-center justify-center gap-2 rounded-lg border border-red-200 text-red-700 font-semibold py-3 hover:bg-red-50">

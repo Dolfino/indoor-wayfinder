@@ -11,36 +11,104 @@ async function compress(file: File) {
   try {
     img.src = url;
     await img.decode();
-    const canvas = document.createElement("canvas");
-    for (const size of [1200, 960, 720, 500]) {
-      const scale = Math.min(1, size / Math.max(img.width, img.height));
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext("2d")!;
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const value = canvas.toDataURL("image/jpeg", 0.82);
-      if (value.length <= 310000) return value;
-    }
-    throw Error();
+    return jpeg(img,img.naturalWidth,img.naturalHeight);
   } finally {
     URL.revokeObjectURL(url);
   }
 }
+function jpeg(frame: CanvasImageSource, width:number, height:number) {
+  if (!width || !height) throw Error();
+  const canvas = document.createElement("canvas");
+  try {
+    for (const size of [1200, 960, 720, 500]) {
+      const scale = Math.min(1, size / Math.max(width, height));
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+      const value = canvas.toDataURL("image/jpeg", 0.82);
+      if (value.startsWith("data:image/jpeg;") && value.length <= 310000) return value;
+    }
+    throw Error();
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
+function ShopCamera({finish,upload}:{finish:(photo?:string)=>void;upload:(input:HTMLInputElement)=>void}) {
+  const dialog=useRef<HTMLDialogElement>(null);
+  const video=useRef<HTMLVideoElement>(null);
+  const [ready,setReady]=useState(false);
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    const d=dialog.current!, v=video.current!;
+    d.showModal();
+    let disposed=false;
+    let stream:MediaStream | undefined;
+    const stop=()=>stream?.getTracks().forEach(track=>track.stop());
+    async function start(){
+      try {
+        stream=await navigator.mediaDevices.getUserMedia({
+          video:{facingMode:{ideal:"environment"}, width:{ideal:1280},height:{ideal:960}},audio:false
+        });
+        if(disposed) return stop();
+        v.srcObject=stream;
+        await v.play();
+      } catch {
+        stop();
+        if(!disposed)setFailed(true);
+      }
+    }
+    const timer=window.setTimeout(()=>{
+      if(!v.videoWidth){disposed=true;stop();setFailed(true)}
+    },15000);
+    void start();
+    return ()=>{
+      window.clearTimeout(timer);
+      disposed=true;
+      stop();
+      v.srcObject=null;
+      d.close();
+    };
+  },[]);
+  return <dialog ref={dialog} aria-label="Câmera da loja" onCancel={e=>{e.preventDefault();finish()}}
+    className="m-auto rounded-xl w-[96vw] max-w-lg bg-slate-950 text-white p-3 backdrop:bg-black/80">
+    <video ref={video} autoPlay muted playsInline onPlaying={()=>setReady(true)}
+      className="w-full max-h-[65dvh] object-contain rounded-lg" hidden={failed}/>
+    {failed ? <p role="alert" className="p-3">Câmera indisponível. Confira a permissão do navegador ou use a câmera do aparelho.</p>
+      : !ready && <p role="status">Aguardando a câmera…</p>}
+    <div className="flex justify-between items-center gap-2 mt-3">
+      <button type="button" className="px-3 py-3" onClick={()=>finish()}>Cancelar</button>
+      {failed ? <label className="p-3 bg-emerald-700 rounded-lg cursor-pointer">Câmera do aparelho
+        <input type="file" className="sr-only" accept="image/*" capture="environment"
+          onChange={e=>upload(e.currentTarget)}/>
+      </label> : <button type="button" disabled={!ready} className="px-4 py-3 rounded-lg bg-emerald-700 font-semibold disabled:opacity-50"
+        onClick={()=>{
+          const v=video.current!;
+          try {finish(jpeg(v,v.videoWidth,v.videoHeight))} catch {finish("")}
+        }}>Capturar foto</button>}
+    </div>
+  </dialog>;
+}
+
 export function PhotoEditor({
+  prepare,
   photos,
   published,
   change,
   wait,
   busy,
 }: {
+  prepare: () => boolean;
   photos: string[];
   published: boolean;
   change: (photos: string[], published: boolean) => void;
   wait: (busy: boolean) => void;
   busy: boolean;
 }) {
+  const [camera,openCamera]=useState(false);
   const [error, fail] = useState("");
   async function add(input: HTMLInputElement) {
     const files = Array.from(input.files ?? []);
@@ -92,23 +160,19 @@ export function PhotoEditor({
       </div>
       {photos.length < 3 && (
         <div className="flex gap-2 my-2">
-          {[true, false].map((camera) => (
-            <label
-              key={String(camera)}
-              className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-emerald-700 py-3 text-emerald-800 cursor-pointer text-sm font-semibold focus-within:ring"
-            >
-              {camera ? <FiCamera /> : <FiImage />}
-              {camera ? "Tirar foto" : "Galeria"}
-              <input
-                type="file"
-                className="sr-only"
-                accept="image/*"
-                capture={camera ? "environment" : undefined}
-                multiple={!camera}
-                onChange={(e) => void add(e.currentTarget)}
-              />
-            </label>
-          ))}
+          <button type="button" className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-emerald-700 py-3 text-emerald-800 text-sm font-semibold"
+            onClick={()=>{if(prepare()){fail("");openCamera(true)}}}><FiCamera/> Tirar foto</button>
+          <label className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-emerald-700 py-3 text-emerald-800 cursor-pointer text-sm font-semibold focus-within:ring">
+            <FiImage/> Galeria
+            <input type="file" className="sr-only" accept="image/*" multiple
+              onClick={e=>{if(!prepare())e.preventDefault()}}
+              onChange={e=>void add(e.currentTarget)}/>
+          </label>
+          {camera && <ShopCamera upload={input=>{openCamera(false);void add(input)}} finish={photo=>{
+            openCamera(false);
+            if(photo)change([...photos,photo],false);
+            else if(photo==="")fail("Não foi possível preparar a foto. Tente novamente ou use a galeria.");
+          }}/>}
         </div>
       )}
       {error && (

@@ -1,3 +1,6 @@
+import type {LayoutControls} from "@/utils/useInfrastructure";
+import {ArchiveList,Publication} from "./SharedMap";
+import {FiArchive} from "react-icons/fi";
 import {useEffect, useRef, useState, type ReactNode} from "react";
 import {FiShoppingBag,FiMap,FiMapPin,FiGitCommit,FiLayers,FiUpload,FiX,FiEdit2,FiPlus,FiSearch,FiGrid,FiBarChart2,FiFileText,FiChevronRight} from "react-icons/fi";
 import {SECTORS, type ObjectItem,type SectorId} from "@/utils/types";
@@ -10,6 +13,7 @@ const sections = [
   ["points","Localização",FiMapPin],
   ["corridors","Corredores",FiGitCommit],
   ["imports","Importações",FiUpload],
+  ["archives","Fichas arquivadas",FiArchive],
 ] as const;
 type Section = typeof sections[number][0];
 export type ActiveTab = Section | "form" | "point-form";
@@ -25,9 +29,9 @@ function summary(o:ObjectItem) {
   return [kind,localShopKey(o)?"Rascunho neste navegador":address,!o.unassigned && codes.join(" · "),o.categoryName].filter(Boolean).join(" · ");
 }
 
-export default function AdminCenter({tab,go,sector,switchSector,shops,available,onShop,onDraw,onImport,onOccupancy,close,children}:{
+export default function AdminCenter({tab,go,sector,switchSector,shops,available,sync,mapVersion,refresh,onShop,onDraw,onImport,onOccupancy,close,children}:{
   tab:ActiveTab;go:(tab:Section)=>void;sector:SectorId;switchSector:(s:SectorId)=>void;
-  shops:ObjectItem[];available:ObjectItem[];onShop:(o:ObjectItem)=>void;onDraw:()=>void;
+  shops:ObjectItem[];available:ObjectItem[];sync:LayoutControls;mapVersion:number;refresh:()=>Promise<void>;onShop:(o:ObjectItem)=>void;onDraw:()=>void;
   onImport:()=>void;onOccupancy:()=>void;close:()=>void;children:ReactNode;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
@@ -99,14 +103,14 @@ export default function AdminCenter({tab,go,sector,switchSector,shops,available,
               {!filtered.length && <p className="text-sm p-5 text-slate-600">Nenhum resultado neste setor.</p>}
             </div>
             {limit<filtered.length && <button type="button" className="w-full py-4 text-emerald-800 font-semibold" onClick={()=>setLimit(limit+40)}>Mostrar mais ({limit} de {filtered.length})</button>}
-          </> : current==="imports" ? <>
+          </> : current==="archives" ? <ArchiveList sector={sector} mapVersion={mapVersion} refresh={refresh}/> : current==="imports" ? <>
             <h3 className="font-bold text-lg mb-4">Importações</h3>
             {([[FiFileText,"Levantamento do mall","Conferir nomes e LUCs da planilha Excel antes de publicar.",onImport],
               [FiBarChart2,"Ocupação financeira","Consultar e importar o relatório de ocupação. Acesso administrativo.",onOccupancy]
             ] as const).map(([Icon,label,hint,action])=><button type="button" key={String(label)} onClick={action} className="bg-white border flex items-center gap-4 rounded-xl text-left p-4 mb-3 w-full hover:border-emerald-700">
               <Icon className="text-emerald-700 shrink-0" size={21}/><span className="flex-1"><strong>{String(label)}</strong><span className="block text-sm text-slate-600 mt-1">{String(hint)}</span></span><FiChevronRight/></button>)}
           </> : <>
-            <p className="text-xs text-slate-600 mb-3">As alterações de infraestrutura, pontos e corredores ficam neste navegador.</p>
+            {tab!=="form" && tab!=="point-form" && <Publication sync={sync} sector={sector}/>}
             {children}
           </>}
         </div>
