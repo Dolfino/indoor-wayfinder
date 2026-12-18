@@ -954,7 +954,7 @@ function Map() {
           onOccupancy={()=>{setIsConfigModalOpen(false);setShowOccupancy(true)}}
           onShop={initial=>setEditor({initial})} />}
         {isAdmin && editor && <ShopEditor catalog={catalog} spaces={survey.spaces ?? {}} available={available} mapVersion={survey.version} updateOptions={setOptions} initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar o cadastro."))} />}
-        {!isAdmin && loginOpen && <AdminLogin setup={setup} login={login} close={closeLogin} />}
+        {!isAdmin && loginOpen && <AdminLogin refresh={()=>refresh(true)} setup={setup} login={login} close={closeLogin} />}
       </NavigationContext.Provider>
     </MapDataContext.Provider>
   );

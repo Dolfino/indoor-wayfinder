@@ -476,3 +476,45 @@ test("Protege publicações, guarda cinco versões e mantém o banco após rein�
   assert.equal(restored.options.find(c=>c.id===id).name,"Sapatos");
   assert.ok(!restored.options.some(c=>c.id===free.id));
 });
+
+test("Chaves de acesso exigem sessão, senha, origem e desafio válido",async t=>{
+  const directory=mkdtempSync(join(tmpdir(),"mall-sync-"));
+  const origin="http://localhost:4186";
+  const initial=JSON.parse(readFileSync(new URL("../server/initial.json",import.meta.url),"utf8"));
+  const server=wayfinder({directory,origin,initial}).listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(async()=>{server.close();await once(server,"close");rmSync(directory,{recursive:true,force:true})});
+  const url="http://127.0.0.1:"+server.address().port+"/api/wayfinder/";
+  let cookie="";
+  const request=(route,body=undefined)=>fetch(url+route,{method:body?"POST":"GET",headers:{cookie,origin,"content-type":"application/json"},body:JSON.stringify(body)});
+
+  const password=randomUUID();
+  const code=readFileSync(join(directory,"ativacao.txt"),"utf8");
+  const registration={password,label:"Celular"};
+  assert.equal((await request("keys")).status,401);
+  assert.equal((await request("key-register",registration)).status,401);
+  assert.equal((await request("key-remove",{password,id:"x"})).status,401);
+  assert.equal((await fetch(url+"key-login",{method:"POST",headers:{origin:"https://example.org","content-type":"application/json"},body:"{}"})).status,403);
+  const login=await request("login",{password,code});
+  cookie=login.headers.get("set-cookie").split(";")[0];
+  assert.deepEqual(await (await request("keys")).json(),[]);
+  assert.equal((await request("key-register",{...registration,password:randomUUID()})).status,401);
+  assert.equal((await request("key-remove",{password:randomUUID(),id:"x"})).status,401);
+  const start=await request("key-register",registration);
+  const options=await start.json();
+  assert.equal(options.rp.id,"localhost");
+  assert.equal(options.authenticatorSelection.userVerification,"required");
+  assert.equal(options.authenticatorSelection.residentKey,"required");
+  cookie+="; "+start.headers.get("set-cookie").split(";")[0];
+  assert.equal((await request("key-register-finish",{response:{id:"invalid"}})).status,401);
+  assert.deepEqual(await (await request("keys")).json(),[]);
+  await request("logout",{});
+  cookie="";
+  const challenge=await request("key-login",{});
+  const auth=await challenge.json();
+  assert.equal(auth.userVerification,"required");
+  assert.notEqual(auth.challenge,options.challenge);
+  cookie=challenge.headers.get("set-cookie").split(";")[0];
+  assert.equal((await request("key-login-finish",{response:{id:"unknown"}})).status,401);
+  assert.equal((await request("session")).status,401);
+});

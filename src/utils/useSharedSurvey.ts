@@ -22,6 +22,9 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
     !response.ok ||
     !response.headers.get("content-type")?.includes("application/json")
   ) {
+    if (route.startsWith("key-") && response.status === 401)
+      throw Error(route.endsWith("finish")?"Chave inválida, revogada ou solicitação expirada. Tente novamente ou use a senha.":"Confira a senha e a sessão administrativa.");
+    if (route==="key-register" && response.status===400)throw Error("Confira o nome da chave e o limite de dez chaves.");
     if (response.status === 401)
       throw new SessionExpired(
         route === "login"

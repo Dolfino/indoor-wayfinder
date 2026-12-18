@@ -1,10 +1,13 @@
+import {KeyLogin} from "./AdminKeys";
 import { useEffect, useRef, useState } from "react";
 
 export default function AdminLogin({
+  refresh,
   setup,
   close,
   login,
 }: {
+  refresh: () => Promise<void>;
   setup: boolean;
   close: () => void;
   login: (password: string, code: string) => Promise<void>;
@@ -26,6 +29,7 @@ export default function AdminLogin({
         className="p-6 flex flex-col gap-4 text-slate-800 text-sm"
         onSubmit={async (e) => {
           e.preventDefault();
+          if(busy)return;
           const values = new FormData(e.currentTarget);
           if (setup && values.get("confirmation") !== values.get("password")) {
             setError("As senhas precisam ser iguais.");
@@ -47,6 +51,7 @@ export default function AdminLogin({
         <h2 className="font-bold text-lg">
           {setup ? "Ativar administrador" : "Acesso administrativo"}
         </h2>
+        {!setup && <KeyLogin refresh={refresh} busy={busy} wait={setBusy} fail={setError}/>}
         {setup && (
           <>
             <p>

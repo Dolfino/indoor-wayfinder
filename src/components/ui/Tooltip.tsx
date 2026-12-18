@@ -12,6 +12,7 @@ function Tooltip({ className, content, children }: TooltipProps) {
 
   useEffect(() => {
     const detectTouch = () => {
+      setIsVisible(false);
       setIsTouchDevice(true);
       window.removeEventListener("touchstart", detectTouch);
     };
@@ -39,7 +40,7 @@ function Tooltip({ className, content, children }: TooltipProps) {
       </div>
       {isVisible && (
         <div
-          className={`absolute z-10 p-1.5 text-white text-sm rounded-md ${className}`}
+          className={`pointer-events-none absolute z-10 p-1.5 text-white text-sm rounded-md ${className}`}
           style={{
             top: "90%",
             left: "50%",

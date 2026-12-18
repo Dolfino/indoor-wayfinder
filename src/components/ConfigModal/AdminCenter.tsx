@@ -1,6 +1,7 @@
+import AdminKeys from "../AdminKeys";
 import type {LayoutControls} from "@/utils/useInfrastructure";
 import {ArchiveList,Publication} from "./SharedMap";
-import {FiArchive} from "react-icons/fi";
+import {FiArchive,FiKey} from "react-icons/fi";
 import {useEffect, useRef, useState, type ReactNode} from "react";
 import {FiShoppingBag,FiMap,FiMapPin,FiGitCommit,FiLayers,FiUpload,FiX,FiEdit2,FiPlus,FiSearch,FiGrid,FiBarChart2,FiFileText,FiChevronRight} from "react-icons/fi";
 import {SECTORS, type ObjectItem,type SectorId} from "@/utils/types";
@@ -14,6 +15,7 @@ const sections = [
   ["corridors","Corredores",FiGitCommit],
   ["imports","Importações",FiUpload],
   ["archives","Fichas arquivadas",FiArchive],
+  ["keys","Chaves de acesso",FiKey],
 ] as const;
 type Section = typeof sections[number][0];
 export type ActiveTab = Section | "form" | "point-form";
@@ -71,7 +73,7 @@ export default function AdminCenter({tab,go,sector,switchSector,shops,available,
         </div>
       </header>
       <div className="flex flex-1 min-h-0">
-        <nav aria-label="Seções administrativas" className="hidden md:flex flex-col w-56 shrink-0 p-3 border-r gap-1">
+        <nav aria-label="Seções administrativas" className="hidden md:flex flex-col w-56 shrink-0 overflow-y-auto p-3 border-r gap-1">
           {sections.map(([id,label,Icon])=><button key={id} type="button" aria-current={current===id?"page":undefined}
             onClick={()=>select(id)} className={"flex items-center gap-3 text-sm text-left px-3 py-3.5 rounded-lg "+(current===id?"bg-emerald-50 font-bold text-emerald-900":"text-slate-600 hover:bg-slate-50")}>
             <Icon size={17}/>{label}</button>)}
@@ -103,7 +105,7 @@ export default function AdminCenter({tab,go,sector,switchSector,shops,available,
               {!filtered.length && <p className="text-sm p-5 text-slate-600">Nenhum resultado neste setor.</p>}
             </div>
             {limit<filtered.length && <button type="button" className="w-full py-4 text-emerald-800 font-semibold" onClick={()=>setLimit(limit+40)}>Mostrar mais ({limit} de {filtered.length})</button>}
-          </> : current==="archives" ? <ArchiveList sector={sector} mapVersion={mapVersion} refresh={refresh}/> : current==="imports" ? <>
+          </> : current==="keys" ? <AdminKeys/> : current==="archives" ? <ArchiveList sector={sector} mapVersion={mapVersion} refresh={refresh}/> : current==="imports" ? <>
             <h3 className="font-bold text-lg mb-4">Importações</h3>
             {([[FiFileText,"Levantamento do mall","Conferir nomes e LUCs da planilha Excel antes de publicar.",onImport],
               [FiBarChart2,"Ocupação financeira","Consultar e importar o relatório de ocupação. Acesso administrativo.",onOccupancy]

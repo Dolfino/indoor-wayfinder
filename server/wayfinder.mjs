@@ -16,6 +16,7 @@ const digest = (s) => createHash("sha256").update(s).digest();
 const baseCatalog = JSON.parse(
   readFileSync(new URL("../src/assets/luc.json", import.meta.url), "utf8"),
 );
+import { passkeys } from "./passkeys.mjs";
 import { infrastructure } from "./infrastructure.mjs";
 export function wayfinder({ directory, origin, initial = {} }) {
   const site = new URL(origin);
@@ -70,6 +71,9 @@ export function wayfinder({ directory, origin, initial = {} }) {
     }
   }
   const sessions = new Map();
+  // WebAuthn uses a domain name. The local preview also serves localhost.
+  const keyOrigin = !secure && site.hostname==="127.0.0.1" ? origin.replace("127.0.0.1","localhost") : origin;
+  const keys = passkeys(db,keyOrigin);
   let attempts = [];
   const lifetime = 3600;
   const cookie = secure ? "__Host-wayfinder" : "wayfinder_local";
@@ -387,6 +391,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
             (secure ? "; Secure" : ""),
         );
       if (req.method === "GET") {
+        if (action === "keys") return authenticated ? send(200,keys.list()) : send(401);
         if (action === "occupancy")
           return authenticated ? send(200, attendance.read()) : send(401);
         if (action === "session") return send(authenticated ? 200 : 401);
@@ -432,7 +437,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
       }
       if (
         req.method !== "POST" ||
-        req.headers.origin !== origin ||
+        (req.headers.origin !== origin && req.headers.origin !== keyOrigin) ||
         !req.headers["content-type"]?.startsWith("application/json")
       )
         return send(403);
@@ -441,12 +446,14 @@ export function wayfinder({ directory, origin, initial = {} }) {
         setCookie("", 0);
         return send(200);
       }
-      if (action !== "login" && !authenticated) return send(401);
+      const keyLogin = action==="key-login" || action==="key-login-finish";
+      if (action !== "login" && !keyLogin && !authenticated) return send(401);
+      if (action.startsWith("key-") && req.headers.origin!==keyOrigin) return send(403);
       let size = 0;
       const chunks = [];
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > (action === "login" ? 2048 : 1024 * 1024)) return send(413);
+        if (size > (action === "login" ? 2048 : action.startsWith("key-") ? 65536 : 1024 * 1024)) return send(413);
         chunks.push(chunk);
       }
       let body;
@@ -456,7 +463,15 @@ export function wayfinder({ directory, origin, initial = {} }) {
         return send(400);
       }
       if (!body || typeof body !== "object") return send(400);
-      if (action === "login") {
+      function signIn() {
+        sessions.delete(id);
+        const next = token();
+        sessions.set(next, Date.now() + lifetime * 1000);
+        setCookie(next, lifetime);
+        return send(200);
+      }
+      const manage=action==="key-register" || action==="key-remove";
+      if (action === "login" || manage) {
         attempts = attempts.filter((v) => now - v < 60000);
         if (attempts.length >= 8) return send(429);
         attempts.push(now);
@@ -476,6 +491,7 @@ export function wayfinder({ directory, origin, initial = {} }) {
             ))
         )
           return send(401);
+        if(manage && !existing) return send(401);
         const salt = existing?.salt || token();
         const hash = await derive(body.password, salt, 64);
         if (!existing) {
@@ -484,11 +500,27 @@ export function wayfinder({ directory, origin, initial = {} }) {
           rmSync(activation, { force: true });
         } else if (!timingSafeEqual(existing.hash, hash)) return send(401);
         attempts = [];
-        sessions.delete(id);
-        const next = token();
-        sessions.set(next, Date.now() + lifetime * 1000);
-        setCookie(next, lifetime);
-        return send(200);
+        if (!manage) return signIn();
+        if (!(sessions.get(id)>Date.now())) return send(401);
+        if (action==="key-remove") {
+          if(!keys.remove(body.id))return send(404);
+          for(const other of sessions.keys())if(other!==id)sessions.delete(other);
+          return send(200,keys.list());
+        }
+        if(typeof body.label!=="string" || !body.label.trim() || body.label.length>50 || keys.list().length>=10)return send(400);
+      }
+      if (action==="key-register" || action==="key-login" || action==="key-register-finish" || action==="key-login-finish") {
+        const name=cookie+"_challenge";
+        const challenge=(req.headers.cookie || "").split(/; */).find(c=>c.startsWith(name+"="))?.slice(name.length+1);
+        const session=keyLogin ? null : id;
+        if (!action.endsWith("-finish")) {
+          const start=await keys.start(session,keyLogin ? undefined : body.label.trim());
+          if (!start) return send(429);
+          res.setHeader("Set-Cookie",name+"="+start.key+"; Max-Age=120; HttpOnly; Path=/; SameSite=Strict"+(secure?"; Secure":""));
+          return send(200,start.options);
+        }
+        if (!await keys.finish(challenge,session,body.response,()=>sessions.get(id)>Date.now())) return send(401);
+        return keyLogin ? signIn() : send(200,keys.list());
       }
       if (!sessions.has(id)) return send(401);
       if (action === "category") return shops.manage(body, latest, send);
