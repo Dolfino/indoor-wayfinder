@@ -1,8 +1,10 @@
 import {PhotoEditor} from "./ShopPhotos";
 import BoxPicker from "./BoxPicker";
+import {forShopEditor} from "@/utils/localShop";
+import {suggestStreet} from "@/utils/suggestStreet";
 import {spaceAddress, spaceCode, pendingLocation, type Catalog, type Spaces, type Address} from "@/utils/survey";
 import CategoryPicker from "./CategoryPicker";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { api } from "@/utils/useSharedSurvey";
 import { SECTORS, type ObjectItem, type Category } from "@/utils/types";
@@ -49,7 +51,7 @@ export default function ShopEditor({
   saved: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [shop, pick] = useState(initial);
+  const [shop, pick] = useState(() => forShopEditor(initial));
   const openedVersion = useRef(mapVersion);
   const [query, search] = useState("");
   const [limit, more] = useState(40);
@@ -66,10 +68,26 @@ export default function ShopEditor({
   }
   const [processing,processPhoto]=useState(false);
   const root = shop?.boxKeys?.[0];
-  const drawing = shop?.drawn ? {kind:data?.kind ?? "BOX", x:shop.x!, y:shop.y!, width:shop.width!, height:shop.height!} : undefined;
-  const cells: Catalog = drawing && root ? {...catalog,[root]:["",drawing.kind,drawing.x,drawing.y,drawing.width,drawing.height]} : catalog;
+  const localDraft = shop?.drawn && !!shop.name;
+  const drawing = useMemo(() => shop?.drawn ? {kind:data?.kind ?? "BOX", x:shop.x!, y:shop.y!, width:shop.width!, height:shop.height!,
+    ...(localDraft ? {entranceX:shop.entranceX,entranceY:shop.entranceY,description:shop.desc} : {})} : undefined,
+    [shop,localDraft,data?.kind]);
+  const cells = useMemo<Catalog>(() => drawing && root ? {...catalog,[root]:["",drawing.kind,drawing.x,drawing.y,drawing.width,drawing.height]} : catalog,
+    [drawing,root,catalog]);
   const visibleSpaces: Spaces = {...spaces};
+  const suggested = useMemo(() => {
+    const result = new Map<string,string>();
+    for (const key of data?.boxKeys ?? []) {
+      if (!cells[key] || spaces[key] || (!pendingLocation(key) && !(drawing && key === root))) continue;
+      const street = suggestStreet(key,cells[key],catalog,spaces);
+      if (street) result.set(key,street);
+    }
+    return result;
+  }, [data?.boxKeys, cells, drawing, root, catalog, spaces]);
   if (root && drawing) visibleSpaces[root] = {cell:cells[root],street:"",number:""};
+  for (const [key,street] of suggested) {
+    visibleSpaces[key] = {...visibleSpaces[key],...spaceAddress(key,cells,visibleSpaces),street};
+  }
   for (const [key,address] of Object.entries(data?.addresses ?? {})) visibleSpaces[key] = {...visibleSpaces[key],...address};
   const selected = data?.boxKeys ?? (shop ? [shop.id] : []);
   const edits: Record<string,Address> = Object.fromEntries(Object.entries(data?.addresses ?? {}).filter(([key])=>selected.includes(key)));
@@ -118,7 +136,7 @@ export default function ShopEditor({
     set(undefined);
     remember(undefined);
     if (shop)
-      (shop.drawn ? Promise.resolve<Profile>({version:0,instagram:"",whatsapp:"",displayName:"",kind:"BOX"}) :
+      (shop.drawn ? Promise.resolve<Profile>({version:0,instagram:"",whatsapp:"",displayName:shop.name,kind:shop.type?.toUpperCase() ?? "BOX"}) :
         api<Profile>("profile", shop.unassigned ? {emptyBox:shop.boxKeys![0]} : { id: shop.id, brand }))
         .then((p) => {
           if (live) {
@@ -194,7 +212,7 @@ export default function ShopEditor({
             {results.slice(0, limit).map((o) => (
               <button
                 key={o.id}
-                onClick={() => {openedVersion.current=mapVersion;pick(o)}}
+                onClick={() => {openedVersion.current=mapVersion;pick(forShopEditor(o))}}
                 className="w-full text-left border-t py-3 hover:bg-emerald-50"
               >
                 <strong className={o.unassigned ? "text-emerald-800" : ""}>
@@ -229,6 +247,10 @@ export default function ShopEditor({
             <p className="text-sm text-slate-600 mb-4">
               {sector(shop)} · {shop.drawn ? "Sem LUC" : shop.type + " · " + (shop.address || shop.desc)}
             </p>
+            {localDraft && <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              Esta demarcação está salva apenas neste navegador. Confira a rua e o número.
+              Ao salvar, a loja aparecerá no mapa público e poderá ser editada em outros aparelhos.
+            </p>}
             {!data && !error && <p>Carregando cadastro…</p>}
             {data && (
               <form
@@ -318,11 +340,12 @@ export default function ShopEditor({
                 </label>}
                 {selected.map(key=>{
                   const address = addressFor(key);
-                  const required = !!drawing || !!data.addresses?.[key] || !!pendingLocation(key);
+                  const required = (drawing && key === root) || !!data.addresses?.[key] || !!pendingLocation(key);
                   const update = (value:Address) => set({...data,addresses:{...data.addresses,[key]:value}});
                   return <fieldset key={key} disabled={busy} className="min-w-0">
                     {data.boxKeys && <legend className="text-sm font-semibold text-emerald-800 mb-1">{spaceCode(key,visibleSpaces)}</legend>}
                     {pendingLocation(key) && <p className="text-sm text-slate-600 mb-2">{pendingLocation(key)}. Confira a rua e o número no local antes de salvar.</p>}
+                    {suggested.get(key) === address.street && <p className="text-sm text-emerald-800 mb-2">Rua sugerida pela posição no mapa. Confira antes de salvar.</p>}
                     <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
                       <label className="font-semibold min-w-0">Rua
                         <input className={input} placeholder="Rua ou avenida" required={required} maxLength={100} value={address.street}

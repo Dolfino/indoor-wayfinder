@@ -113,6 +113,16 @@ export function wayfinder({ directory, origin, initial = {} }) {
       catalog[root] = ["",d.kind,x,y,w,h];
       if (!allowed(root,catalog)) return 412;
       spaces[root] = {cell:catalog[root]};
+      if (d.entranceX !== undefined || d.entranceY !== undefined) {
+        if (!Number.isFinite(d.entranceX) || !Number.isFinite(d.entranceY) ||
+            d.entranceX < 0 || d.entranceX > 3329 || d.entranceY < 0 || d.entranceY > 3600) return 400;
+        spaces[root].entranceX = d.entranceX;
+        spaces[root].entranceY = d.entranceY;
+      }
+      if (d.description !== undefined) {
+        if (typeof d.description !== "string" || d.description.length > 1000) return 400;
+        spaces[root].description = d.description.trim();
+      }
     }
     const legacy = keys === undefined && manual.some(o => o.id === body.id && ["box","loja","quiosque"].includes(o.type));
     for (const [key,address] of Object.entries(addresses)) {

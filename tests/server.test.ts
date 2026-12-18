@@ -37,10 +37,14 @@ test("Demarcação sem LUC, endereços e união de loja e quiosque são persiste
   assert.equal(await save({addresses:{}}),400);
   assert.equal(await save({instagram:"bad name"}),400);
   assert.deepEqual((await state()).spaces,{});
-  assert.equal(await save({}),200);
+  assert.equal(await save({drawing:{...drawing,entranceX:-2,entranceY:2829}}),400);
+  assert.equal(await save({drawing:{...drawing,entranceX:1910,entranceY:2829,description:"Perto da entrada"}}),200);
   const base = JSON.parse(readFileSync(new URL("../src/assets/luc.json",import.meta.url),"utf8"));
   const stores = s => surveyStores(s.names,withSpaces(base,s.spaces),[],s.links,s.spaces);
   const first = stores(await state())[0];
+  assert.equal(first.entranceX,1910);
+  assert.equal(first.entranceY,2829);
+  assert.equal(first.desc,"Perto da entrada");
   assert.equal(first.address,"Rua Teste, A1");
   assert.equal(first.type,"quiosque");
   assert.ok(!first.name.includes(key.slice(6)));

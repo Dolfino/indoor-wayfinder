@@ -17,6 +17,7 @@ import {
   FiEyeOff,
 } from "react-icons/fi";
 import { MapDataContext, NavigationContext } from "@/pages/Map";
+import {localShopKey} from "@/utils/localShop";
 import {
   MapDataContextType,
   NavigationContextType,
@@ -73,7 +74,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
     importMapData,
   } = useContext(MapDataContext) as MapDataContextType;
   const allObjects = mapObjects.filter(o => !o.brand);
-  const objects = sectorObjects.filter(o => !o.brand);
+  const objects = sectorObjects.filter(o => !o.brand || /:M[A-F0-9]{32}$/.test(o.boxKeys?.[0] ?? ""));
 
   const { navigation, setNavigation } = useContext(
     NavigationContext
@@ -249,7 +250,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
       toast.success(`"${payload.name}" atualizado com sucesso!`);
     } else {
       addStore(payload);
-      toast.success(`"${payload.name}" cadastrado com sucesso!`);
+      if (!localShopKey(payload)) toast.success(`"${payload.name}" cadastrado com sucesso!`);
     }
 
     resetForm();
@@ -671,20 +672,20 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setEditingStore(item)}
+                              onClick={() => item.boxKeys ? onShop(item.id) : setEditingStore(item)}
                               className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
                               title="Editar local"
                             >
                               <FiEdit2 />
                             </button>
-                            <button
+                            {!item.boxKeys && <button
                               type="button"
                               onClick={() => handleDeleteStore(item.id, item.name)}
                               className="p-1.5 text-red-600 hover:bg-red-50 rounded-md transition-colors"
                               title="Excluir local"
                             >
                               <FiTrash2 />
-                            </button>
+                            </button>}
                           </div>
                         </div>
                       </div>
@@ -733,7 +734,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
           {/* 2. ABA FORMULÁRIO DE LOJA */}
           {activeTab === "form" && (
             <form onSubmit={handleSaveStore} className="flex flex-col gap-5 max-w-2xl mx-auto bg-white p-6 rounded-2xl border border-gray-200 shadow-sm">
-              {formId && <button type="button" className="rounded-lg p-3 bg-emerald-800 font-semibold text-white" onClick={()=>onShop(formId)}>Editar categoria, Instagram e WhatsApp</button>}
+              {formId && <button type="button" className="rounded-lg p-3 bg-emerald-800 font-semibold text-white" onClick={()=>onShop(formId)}>Editar estabelecimento, fotos e contatos</button>}
               <div className="flex items-center justify-between border-b pb-3">
                 <h3 className="text-base font-bold text-gray-900">
                   {formId ? `Editar Local: "${formName}"` : "Cadastrar Novo Local / Box / Quiosque"}

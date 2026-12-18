@@ -26,6 +26,7 @@ import Sidebar from "@/components/Sidebar";
 import ShopEditor from "@/components/ShopEditor";
 import ConfigModal from "@/components/ConfigModal/ConfigModal";
 import db from "@/assets/db.json";
+import {localShopKey} from "@/utils/localShop";
 import { graph } from "@/algorithms/dijkstra";
 import { setGraphData } from "@/store/graphData";
 import {
@@ -198,6 +199,21 @@ function Map() {
   const [editor,setEditor]=useState<{initial?:ObjectItem}|null>(null);
   const {displayNames,options,setOptions,shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
   const [storeList, setStoreList] = useState<ObjectItem[]>(loadStores);
+  // Retire a browser draft only once its shared rectangle has been confirmed.
+  // Also handles a reload after a lost save response.
+  useEffect(() => {
+    if (!survey.spaces) return;
+    const remaining = storeList.filter(o => {
+      const key = localShopKey(o);
+      const cell = key && survey.spaces?.[key]?.cell;
+      return !cell || cell[2] !== o.x || cell[3] !== o.y ||
+        cell[4] !== o.width || cell[5] !== o.height;
+    });
+    if (remaining.length !== storeList.length) {
+      setStoreList(remaining);
+      persistStores(remaining);
+    }
+  }, [survey.spaces,storeList]);
   const [showOccupancy,setShowOccupancy] = useState(false);
   const catalog = useMemo(() => withSpaces(baseCatalog,survey.spaces ?? {}),[survey.spaces]);
   const imported = useMemo(() => surveyStores(survey.names, catalog, storeList, survey.links, survey.spaces), [survey, catalog, storeList]);
@@ -561,6 +577,10 @@ function Map() {
     const updated = [...storeList, newStore];
     setStoreList(updated);
     persistStores(updated);
+    if (isAdmin && localShopKey(newStore)) {
+      setIsConfigModalOpen(false);
+      setEditor({initial:newStore});
+    }
     rebuildGraphForSector(
       activeSector,
       updated,

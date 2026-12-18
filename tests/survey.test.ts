@@ -1,6 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import suggestions from "../src/assets/spaceSuggestions.ts";
+import { suggestStreet } from "../src/utils/suggestStreet.ts";
+
+test("Rua sugerida respeita a frente da loja, o setor e os endereços já cadastrados", () => {
+  const shop: Catalog[string] = ["","LOJA",795,1449,167,202];
+  assert.equal(suggestStreet("branco:M",shop,{},{}),"TRAVESSA PARÁ");
+  assert.equal(suggestStreet("branco:M",["","LOJA",795,1241,167,202],{},{}),"AV DOMINGOS OLÍMPIO");
+  assert.equal(suggestStreet("branco:M",shop,{},{"branco:M":{street:"Rua manual",number:"1"}}),"");
+  assert.equal(suggestStreet("verde:M",shop,{},{}),"");
+  const boxes: Catalog = {
+    "azul:A":["Rua A","BOX",100,100,25,42],
+    "azul:B":["Rua A","BOX",100,192,25,42],
+    "azul:C":["Rua B","BOX",128,146,25,42],
+    "roxo:D":["Rua C","BOX",100,192,25,42],
+  };
+  const box: Catalog[string] = ["","BOX",100,146,25,42];
+  assert.equal(suggestStreet("azul:M",box,boxes,{}),"Rua A");
+  boxes["azul:B"][0] = "Rua B";
+  assert.equal(suggestStreet("azul:M",box,boxes,{}),"");
+});
 import {
   compare,
   withSpaces,

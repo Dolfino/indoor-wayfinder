@@ -7,7 +7,9 @@ export type Catalog = Record<
 >;
 export type Names = Record<string, string>;
 export type Address = { street: string; number: string };
-export type Spaces = Record<string, Address & { cell?: Catalog[string] }>;
+export type Spaces = Record<string, Address & {
+  cell?: Catalog[string]; entranceX?:number; entranceY?:number; description?:string;
+}>;
 // Physical spaces only. These internal IDs must not be used as spreadsheet LUCs.
 // Limit the three lower hit areas to the exposed portion below the moving walkway.
 const pending: Catalog = {
@@ -250,6 +252,14 @@ export function surveyStores(
       store.address = boxAddress(store.boxKeys, catalog, spaces);
       store.desc = store.boxKeys.map(k => boxAddress([k], catalog, spaces)+" · "+spaceCode(k,spaces)).join(" / ");
       if (spaces[root]?.cell || pendingLocation(root)) store.name = store.brand + " · " + boxAddress([root],catalog,spaces);
+      const drawing = spaces[root];
+      if (drawing?.cell) {
+        if (drawing.description) store.desc = drawing.description;
+        if (drawing.entranceX !== undefined && drawing.entranceY !== undefined) {
+          store.entranceX = drawing.entranceX;
+          store.entranceY = drawing.entranceY;
+        }
+      }
     }
   }
   return groups;
