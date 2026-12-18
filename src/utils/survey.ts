@@ -8,7 +8,7 @@ export type Catalog = Record<
 export type Names = Record<string, string>;
 export type Address = { street: string; number: string };
 export type Spaces = Record<string, Address & {
-  cell?: Catalog[string]; entranceX?:number; entranceY?:number; description?:string;
+  cell?: Catalog[string]; entranceX?:number; entranceY?:number; description?:string; released?:boolean; preset?:boolean;
 }>;
 // Physical spaces only. These internal IDs must not be used as spreadsheet LUCs.
 // Limit the three lower hit areas to the exposed portion below the moving walkway.
@@ -90,6 +90,12 @@ export function conflicts(key: string, catalog: Catalog, manual: ObjectItem[]) {
       o.y < y + h &&
       o.y + (o.height ?? 70) > y,
   );
+}
+
+// A legacy rectangle may cover several independent LUCs (e.g. Loja Nova Sul).
+export function releaseKeys(shop: ObjectItem, catalog: Catalog): string[] {
+  if (shop.boxKeys) return shop.boxKeys;
+  return Object.keys(catalog).filter(key => conflicts(key,catalog,[shop]));
 }
 
 export function compare(

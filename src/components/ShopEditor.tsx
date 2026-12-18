@@ -1,8 +1,10 @@
 import {PhotoEditor} from "./ShopPhotos";
 import BoxPicker from "./BoxPicker";
+import StreetField from "./StreetField";
 import {forShopEditor} from "@/utils/localShop";
 import {suggestStreet} from "@/utils/suggestStreet";
-import {spaceAddress, spaceCode, pendingLocation, type Catalog, type Spaces, type Address} from "@/utils/survey";
+import {boxAddress, spaceAddress, spaceCode, pendingLocation, releaseKeys, type Catalog, type Spaces, type Address} from "@/utils/survey";
+import {FiTrash2} from "react-icons/fi";
 import CategoryPicker from "./CategoryPicker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
@@ -22,11 +24,6 @@ type Profile = {
   instagram: string;
   whatsapp: string;
 };
-const clean = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
 const input =
   "mt-1 w-full rounded-lg border border-slate-300 p-3 text-base font-normal bg-white";
 export default function ShopEditor({
@@ -46,15 +43,13 @@ export default function ShopEditor({
   stores: ObjectItem[];
   categories: Category[];
   updateOptions: (options:Category[])=>void;
-  initial?: ObjectItem;
+  initial: ObjectItem;
   close: () => void;
   saved: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [shop, pick] = useState(() => forShopEditor(initial));
+  const [shop] = useState(() => forShopEditor(initial)!);
   const openedVersion = useRef(mapVersion);
-  const [query, search] = useState("");
-  const [limit, more] = useState(40);
   const [data, set] = useState<Profile>();
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
@@ -160,15 +155,49 @@ export default function ShopEditor({
       live = false;
     };
   }, [shop,draftKey,brand]);
-  const results = shop
-    ? []
-    : [...stores, ...available].filter((o) =>
-        clean([o.name, o.desc, o.address, o.sectorId].join(" ")).includes(
-          clean(query.trim()),
-        ),
-      );
   const sector = (o: ObjectItem) =>
     SECTORS.find((s) => s.id === o.sectorId)?.name;
+  async function releaseShop() {
+    if (!shop || !original || busy || processing || shop.unassigned) return;
+    const keys = releaseKeys(shop,catalog);
+    const count = keys.length || 1;
+    const places = keys.map(k => boxAddress([k],catalog,spaces)).join("\n");
+    if (!window.confirm([
+      'Remover “' + shop.name + '” do mapa?',
+      count === 1 ? "O espaço voltará a exibir + para o administrador." :
+        "Os " + count + " espaços voltarão a exibir + separadamente para o administrador.",
+      places,
+      "A demarcação será mantida. A ficha, as fotos e os contatos serão arquivados e sairão do mapa público.",
+      dirty ? "As alterações não salvas serão descartadas." : "",
+    ].filter(Boolean).join("\n\n"))) return;
+    wait(true);
+    fail("");
+    try {
+      await api("release",{id:shop.id,brand,version:original.version,mapVersion:original.mapVersion,keys});
+      clearDraft();
+      toast.success(count === 1 ? "Espaço liberado para novo cadastro." : count+" espaços liberados para novos cadastros.");
+      saved();
+      close();
+    } catch (e) {
+      fail(e instanceof TypeError || e instanceof DOMException ? "Remoção não confirmada. Recarregue o mapa para conferir." : (e as Error).message);
+      wait(false);
+    }
+  }
+  async function removeDrawing() {
+    if (!root || !original || busy || processing || !window.confirm("Excluir esta demarcação manual? O retângulo e o sinal + sairão do mapa. Para cadastrar uma loja aqui, cancele e preencha a ficha.")) return;
+    wait(true);
+    fail("");
+    try {
+      await api("remove-drawing",{key:root,mapVersion:original.mapVersion});
+      clearDraft();
+      saved();
+      close();
+      toast.success("Demarcação removida.");
+    } catch (e) {
+      wait(false);
+      fail((e as Error).message);
+    }
+  }
   return (
     <dialog
       ref={dialog}
@@ -177,11 +206,11 @@ export default function ShopEditor({
         e.preventDefault();
         if (!busy && !processing && canLeave()) close();
       }}
-      className="m-auto w-[94vw] max-w-lg max-h-[92dvh] rounded-2xl text-slate-800 shadow-xl backdrop:bg-slate-950/50"
+      className="m-auto md:mr-0 w-[96vw] max-w-lg max-h-[96dvh] md:max-h-[100dvh] md:h-[100dvh] rounded-2xl md:rounded-none text-slate-800 shadow-xl backdrop:bg-slate-950/50"
     >
       <header className="sticky top-0 z-10 bg-white flex items-center justify-between px-5 py-2 border-b">
         <h2 className="font-bold text-lg">
-          {shop?.unassigned ? "Cadastrar estabelecimento" : shop ? "Editar estabelecimento" : "Encontrar estabelecimento"}
+          {shop?.unassigned ? "Cadastrar estabelecimento" : "Editar estabelecimento"}
         </h2>
         <button
           className="p-3 text-emerald-800 font-bold"
@@ -194,58 +223,9 @@ export default function ShopEditor({
         </button>
       </header>
       <div className="p-5">
-        {!shop ? (
-          <>
-            <input
-              className={input}
-              aria-label="Nome ou LUC"
-              placeholder="Buscar por nome ou LUC"
-              value={query}
-              onChange={(e) => {
-                search(e.target.value);
-                more(40);
-              }}
-            />
-            <p className="text-sm text-slate-500 my-3">
-              {results.length} locais nos cinco setores
-            </p>
-            {results.slice(0, limit).map((o) => (
-              <button
-                key={o.id}
-                onClick={() => {openedVersion.current=mapVersion;pick(forShopEditor(o))}}
-                className="w-full text-left border-t py-3 hover:bg-emerald-50"
-              >
-                <strong className={o.unassigned ? "text-emerald-800" : ""}>
-                  {o.unassigned ? "+ Cadastrar " + o.type + " · " + spaceCode(o.boxKeys![0],spaces) : o.name}
-                </strong>
-                <span className="block text-sm text-slate-600">
-                  {sector(o)} · {o.desc}
-                </span>
-              </button>
-            ))}
-            {results.length > limit && (
-              <button
-                className="p-3 text-emerald-800"
-                onClick={() => more(limit + 40)}
-              >
-                Mostrar mais
-              </button>
-            )}
-          </>
-        ) : (
-          <>
-            <button
-              disabled={busy||processing}
-              className="text-emerald-800 min-h-11 mb-3 text-sm"
-              onClick={() => {
-                if (canLeave()) pick(undefined);
-              }}
-            >
-              ← Outro local
-            </button>
             {!data && <h3 className="font-bold text-lg">{shop.name}</h3>}
             <p className="text-sm text-slate-600 mb-4">
-              {sector(shop)} · {shop.drawn ? "Sem LUC" : shop.type + " · " + (shop.address || shop.desc)}
+              {[sector(shop),shop.drawn ? "Sem LUC" : shop.type, !shop.drawn && (shop.address || (shop.unassigned && shop.desc))].filter(Boolean).join(" · ")}
             </p>
             {localDraft && <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
               Esta demarcação está salva apenas neste navegador. Confira a rua e o número.
@@ -338,6 +318,8 @@ export default function ShopEditor({
                     <option value="BOX">Box</option><option value="LOJA">Loja</option><option value="QUIOSQUE">Quiosque</option>
                   </select>
                 </label>}
+                <CategoryPicker options={categories} update={updateOptions} value={data.category ?? shop.categoryId} change={category=>set({...data,category})}/>
+                <h3 className="border-t pt-4 font-bold text-emerald-800">Localização e espaços</h3>
                 {selected.map(key=>{
                   const address = addressFor(key);
                   const required = (drawing && key === root) || !!data.addresses?.[key] || !!pendingLocation(key);
@@ -346,11 +328,9 @@ export default function ShopEditor({
                     {data.boxKeys && <legend className="text-sm font-semibold text-emerald-800 mb-1">{spaceCode(key,visibleSpaces)}</legend>}
                     {pendingLocation(key) && <p className="text-sm text-slate-600 mb-2">{pendingLocation(key)}. Confira a rua e o número no local antes de salvar.</p>}
                     {suggested.get(key) === address.street && <p className="text-sm text-emerald-800 mb-2">Rua sugerida pela posição no mapa. Confira antes de salvar.</p>}
-                    <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
-                      <label className="font-semibold min-w-0">Rua
-                        <input className={input} placeholder="Rua ou avenida" required={required} maxLength={100} value={address.street}
-                          onChange={e=>update({...address,street:e.target.value})}/>
-                      </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_6rem] gap-2">
+                      <StreetField shop={shop} spaceKey={key} catalog={cells} spaces={spaces} stores={stores}
+                        required={!!required} value={address.street} change={street=>update({...address,street})}/>
                       <label className="font-semibold">Número
                         <input className={input} placeholder="Nº" required={required} maxLength={20} value={address.number}
                           onChange={e=>update({...address,number:e.target.value})}/>
@@ -360,8 +340,7 @@ export default function ShopEditor({
                 })}
                 {data.boxKeys && <BoxPicker catalog={cells} spaces={visibleSpaces} shop={shop} stores={stores} available={available} selected={data.boxKeys}
                   disabled={busy||processing} change={boxKeys=>set({...data,boxKeys})}/>}
-                <PhotoEditor photos={data.photos??[]} published={!!data.publishPhotos} busy={busy||processing} wait={processPhoto} change={(photos,publishPhotos)=>set(prev=>prev&&({...prev,photos,publishPhotos}))}/>
-                <CategoryPicker options={categories} update={updateOptions} value={data.category ?? shop.categoryId} change={category=>set({...data,category})}/>
+                <h3 className="border-t pt-4 font-bold text-emerald-800">Contatos</h3>
                 <label className="font-semibold">
                   Instagram
                   <input
@@ -389,7 +368,18 @@ export default function ShopEditor({
                   Apague um contato para remover o botão. Só o administrador
                   pode editar.
                 </p>
-                <div className="sticky bottom-0 bg-white border-t pt-2 pb-2 z-10">
+                <PhotoEditor photos={data.photos??[]} published={!!data.publishPhotos} busy={busy||processing} wait={processPhoto} change={(photos,publishPhotos)=>set(prev=>prev&&({...prev,photos,publishPhotos}))}/>
+                {!shop.unassigned && !shop.portalToSectorId && (shop.boxKeys || ["box","loja","quiosque"].includes(shop.type ?? "")) &&
+                  <button type="button" disabled={busy||processing} onClick={releaseShop}
+                    className="flex items-center justify-center gap-2 rounded-lg border border-red-200 text-red-700 font-semibold py-3 hover:bg-red-50">
+                    <FiTrash2 aria-hidden="true"/> Remover loja e liberar espaço
+                  </button>}
+                {shop.unassigned && root && spaces[root]?.cell && !spaces[root].preset &&
+                  <button type="button" disabled={busy||processing} onClick={removeDrawing}
+                    className="rounded-lg border border-red-200 text-red-700 font-semibold py-3 hover:bg-red-50">
+                    Excluir demarcação manual
+                  </button>}
+                <div className="sticky bottom-0 bg-white border-t py-3 z-10">
                 {error && <p role="alert" className="text-red-700 text-sm mb-2">{error}</p>}
                 {dirty && <div className="flex items-center gap-2 text-xs mb-2 text-amber-900">
                   <span>{draftStatus}</span>
@@ -406,8 +396,6 @@ export default function ShopEditor({
                 </div>
               </form>
             )}
-          </>
-        )}
         {!data && error && (
           <p role="alert" className="text-red-700 mt-3">
             {error}

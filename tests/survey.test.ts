@@ -1,7 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import suggestions from "../src/assets/spaceSuggestions.ts";
-import { suggestStreet } from "../src/utils/suggestStreet.ts";
+import { suggestStreet,streetOptions,matchStreet } from "../src/utils/suggestStreet.ts";
+
+test("Lista de ruas considera cada espaço, deduplica e separa os setores", () => {
+  const cells:Catalog = {
+    "verde:A":["RUA A","BOX",10,10,30,50],
+    "verde:B":["RUA B","BOX",600,10,30,50],
+    "verde:C":["Rua Á","BOX",10,70,30,50],
+    "azul:D":["RUA D","BOX",10,10,30,50],
+  };
+  const shop = {id:"id",sectorId:"verde" as const,name:"Teste",desc:"",categoryId:""};
+  const spaces = {"verde:A":{street:"Rua corrigida",number:"12"}};
+  assert.deepEqual(streetOptions(shop,"verde:A",cells,spaces,[]),
+    {nearby:["RUA A","Rua corrigida"],others:["RUA B"]});
+  assert.deepEqual(streetOptions(shop,"verde:B",cells,{},[]),
+    {nearby:["RUA B"],others:["RUA A"]});
+  assert.equal(matchStreet("TRAVESSA PARA",["TRAVESSA PARÁ"]),"TRAVESSA PARÁ");
+  assert.equal(matchStreet("Outra via",["RUA A"]),"Outra via");
+});
 
 test("Rua sugerida respeita a frente da loja, o setor e os endereços já cadastrados", () => {
   const shop: Catalog[string] = ["","LOJA",795,1449,167,202];

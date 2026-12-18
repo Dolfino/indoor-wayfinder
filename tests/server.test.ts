@@ -6,8 +6,74 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { DatabaseSync } from "node:sqlite";
 import { wayfinder } from "../server/wayfinder.mjs";
 import { surveyStores, withSpaces } from "../src/utils/survey.ts";
+
+test("Liberar Loja Nova Sul devolve dois boxes independentes e impede reutilização dos contatos", async t => {
+  const directory = mkdtempSync(join(tmpdir(),"mall-release-"));
+  const origin = "http://127.0.0.1:4186";
+  const server = wayfinder({directory,origin}).listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(async () => {
+    server.close();
+    await once(server,"close");
+    rmSync(directory,{recursive:true,force:true});
+  });
+  const url = "http://127.0.0.1:"+server.address().port+"/api/wayfinder/";
+  let cookie = "";
+  const post = (route,body) => fetch(url+route,{method:"POST",headers:{origin,cookie,"content-type":"application/json"},body:JSON.stringify(body)});
+  const state = async () => (await fetch(url+"state")).json();
+  const keys = ["verde:RDRJM1263","verde:RSNJG1264"];
+  const shop = {id:"cf-custom-1793385904686",brand:"Loja Nova Sul",version:0,mapVersion:0,keys};
+  assert.equal((await post("release",shop)).status,401);
+  const login = await post("login",{password:randomUUID(),code:readFileSync(join(directory,"ativacao.txt"),"utf8")});
+  cookie = login.headers.get("set-cookie").split(";")[0];
+  const fields = {instagram:"antiga",whatsapp:"",category:"cat-fem",publishContacts:true};
+  assert.equal((await post("profile",{...shop,...fields})).status,200);
+  assert.equal((await post("release",shop)).status,409);
+  shop.version++;
+  assert.equal((await post("release",{...shop,keys:keys.slice(1)})).status,409);
+  assert.equal((await post("release",shop)).status,200);
+  assert.equal((await state()).spaces[shop.id].released,true);
+  const audit = new DatabaseSync(join(directory,"mall.sqlite"),{readOnly:true});
+  try {
+    const archived = JSON.parse(audit.prepare("SELECT data FROM released_shops").get().data);
+    assert.equal(archived.target,shop.id);
+    assert.equal(archived.profile.instagram,fields.instagram);
+    assert.equal(archived.shop.name,shop.brand);
+  } finally {
+    audit.close();
+  }
+  assert.equal((await post("profile",{...shop,...fields})).status,409);
+  for (const emptyBox of keys) assert.equal((await post("profile",{emptyBox})).status,200);
+  const joined = {id:"luc-verde-RDRJM1263",brand:"Teste",displayName:"Teste",boxKeys:keys,mapVersion:1,version:0,...fields};
+  assert.equal((await post("profile",joined)).status,200);
+  assert.equal((await post("release",{...joined,keys,version:1,mapVersion:2})).status,200);
+  assert.deepEqual((await state()).names,{});
+  assert.deepEqual((await state()).links,{});
+  const empty = await (await post("profile",{emptyBox:keys[0]})).json();
+  assert.equal(empty.instagram,"");
+  assert.equal((await post("profile",{...joined,boxKeys:[keys[0]],mapVersion:3,version:empty.version,instagram:""})).status,200);
+  assert.equal((await state()).names[keys[1]],undefined);
+  const pipoca = JSON.parse(readFileSync(new URL("../src/assets/db.json",import.meta.url),"utf8")).objects.find(o=>o.name==="Pipoca");
+  assert.equal((await post("release",{id:pipoca.id,brand:pipoca.name,keys:[],mapVersion:4,version:0})).status,200);
+  const [key,space] = Object.entries((await state()).spaces).find(([,s])=>s.cell);
+  assert.deepEqual(space.cell.slice(2),[pipoca.x,pipoca.y,pipoca.width,pipoca.height]);
+  assert.equal((await post("profile",{emptyBox:key})).status,200);
+  assert.equal((await post("remove-drawing",{key,mapVersion:5})).status,400);
+  assert.equal((await post("remove-drawing",{key:keys[1],mapVersion:5})).status,400);
+  const manual = "verde:M"+"A".repeat(32);
+  const drawing = {kind:"LOJA",x:1900,y:2807,width:21,height:22};
+  const draft = {...joined,id:"luc-"+manual.replace(":","-"),drawing,boxKeys:[manual],mapVersion:5,
+    addresses:{[manual]:{street:"Rua Teste",number:"1"}}};
+  assert.equal((await post("profile",draft)).status,200);
+  assert.equal((await post("remove-drawing",{key:manual,mapVersion:6})).status,409);
+  assert.equal((await post("release",{...draft,mapVersion:6,version:1,keys:[manual]})).status,200);
+  assert.ok((await state()).spaces[manual].cell);
+  assert.equal((await post("remove-drawing",{key:manual,mapVersion:7})).status,200);
+  assert.equal((await state()).spaces[manual],undefined);
+});
 
 test("Demarcação sem LUC, endereços e união de loja e quiosque são persistentes e reversíveis", async t => {
   const directory = mkdtempSync(join(tmpdir(), "mall-areas-"));

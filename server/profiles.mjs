@@ -5,7 +5,7 @@ const { categories, objects } = JSON.parse(
   readFileSync(new URL("../src/assets/db.json", import.meta.url), "utf8"),
 );
 
-export function profiles(db, catalog) {
+export function profiles(db, catalog, released) {
   db.exec("BEGIN IMMEDIATE");
   try {
     if (
@@ -56,7 +56,7 @@ export function profiles(db, catalog) {
     const match = /^luc-([a-z]+)-([A-Z0-9]+)$/.exec(id);
     return match
       ? names[match[1] + ":" + match[2]]
-      : objects.find((o) => o.id === id)?.name;
+      : released(id) ? undefined : objects.find((o) => o.id === id)?.name;
   }
   const gallery=photos(db,brandOf);
   return {

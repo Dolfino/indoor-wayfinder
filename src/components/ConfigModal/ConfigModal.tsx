@@ -1,6 +1,6 @@
 import React, { useContext, useState, useEffect } from "react";
 import {
-  FiX,
+
   FiPlus,
   FiEdit2,
   FiTrash2,
@@ -33,9 +33,11 @@ import { findNearestEntrance } from "@/utils/graphBuilder";
 import { navigateToObject } from "@/utils/navigationHelper";
 import { toast } from "react-toastify";
 
-type ActiveTab = "list" | "form" | "points" | "point-form" | "corridors";
+import AdminCenter,{commercial,type ActiveTab} from "./AdminCenter";
 
-function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
+function ConfigModal({onShop,available,onDraw,onImport,onOccupancy}:{
+  onShop:(shop:ObjectItem)=>void; available:ObjectItem[]; onDraw:()=>void; onImport:()=>void; onOccupancy:()=>void;
+}) {
   const {
     activeSector,
     setActiveSector,
@@ -47,7 +49,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
     addStore,
     updateStore,
     deleteStore,
-    resetDefaultStores,
+
     isConfigModalOpen,
     setIsConfigModalOpen,
     setIsDemarcating,
@@ -74,13 +76,14 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
     importMapData,
   } = useContext(MapDataContext) as MapDataContextType;
   const allObjects = mapObjects.filter(o => !o.brand);
-  const objects = sectorObjects.filter(o => !o.brand || /:M[A-F0-9]{32}$/.test(o.boxKeys?.[0] ?? ""));
+  const objects = sectorObjects.filter(o=>!commercial(o));
+
 
   const { navigation, setNavigation } = useContext(
     NavigationContext
   ) as NavigationContextType;
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>("list");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("shops");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("todos");
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>("todas");
@@ -93,7 +96,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
   const [formName, setFormName] = useState("");
   const [formDesc, setFormDesc] = useState("");
   const [formCategory, setFormCategory] = useState(categories[0]?.id || "cat-fem");
-  const [formType, setFormType] = useState<StoreType>("loja");
+  const [formType, setFormType] = useState<StoreType>("servico");
   const [formPortalToSector, setFormPortalToSector] = useState<string>("");
   const [formPortalTargetId, setFormPortalTargetId] = useState<string>("");
   const [formX, setFormX] = useState<number>(500);
@@ -112,11 +115,6 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
   // If a draft rectangle was just drawn on the map, update store coordinates
   useEffect(() => {
     if (demarcationDraft) {
-      if (!editingStore && !formId) {
-        setFormId(null);
-        setFormName("");
-        setFormDesc("");
-      }
       setFormX(demarcationDraft.x);
       setFormY(demarcationDraft.y);
       setFormWidth(demarcationDraft.width);
@@ -166,13 +164,21 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
   }, [editingLocationPoint]);
 
   if (!isConfigModalOpen) return null;
+  const shops = sectorObjects.filter(commercial).sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+  const segmentNumbers = new Map<string,number>();
+  const segments = corridorLines.map(line=>{
+    const name = line.name.replace(/(?:\s*\(Trecho \d+\))+$/i,"").trim();
+    const index = (segmentNumbers.get(name) ?? 0)+1;
+    segmentNumbers.set(name,index);
+    return {...line,name,index};
+  });
 
   function resetForm() {
     setFormId(null);
     setFormName("");
     setFormDesc("");
-    setFormCategory(categories[0]?.id || "cat-fem");
-    setFormType("loja");
+    setFormCategory("cat-serv");
+    setFormType("servico");
     setFormPortalToSector("");
     setFormPortalTargetId("");
     setFormX(673);
@@ -340,17 +346,6 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
     e.target.value = "";
   }
 
-  function handleResetStores() {
-    if (
-      window.confirm(
-        "Deseja limpar todos os locais cadastrados e deixar o mapa totalmente vazio?"
-      )
-    ) {
-      resetDefaultStores();
-      toast.info("Todos os locais foram removidos. O mapa está limpo!");
-    }
-  }
-
   function handleClearAllPoints() {
     if (
       window.confirm(
@@ -394,144 +389,12 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden border border-gray-100">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between px-6 py-4 border-b border-gray-200 bg-gray-50/80 gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <span>Configurações & Demarcação</span>
-              <span
-                className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${SECTOR_META_MAP[activeSector].badgeClass}`}
-              >
-                {SECTOR_META_MAP[activeSector].name}
-              </span>
-            </h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Gerencie lojas, acessos, pontos de localização, retas de corredores e conexões entre setores
-            </p>
-          </div>
+    <AdminCenter tab={activeTab} sector={activeSector} shops={shops} available={available.filter(o=>o.sectorId===activeSector)}
+      onShop={onShop} onDraw={onDraw} onImport={onImport} onOccupancy={onOccupancy}
+      go={tab=>{resetForm();resetPointForm();setActiveTab(tab)}}
+      switchSector={sector=>{setActiveSector(sector);resetForm();resetPointForm();if(activeTab==="form")setActiveTab("list");if(activeTab==="point-form")setActiveTab("points")}}
+      close={()=>{setIsConfigModalOpen(false);resetForm();resetPointForm();setActiveTab("shops")}}>
 
-          <div className="flex items-center gap-2">
-            <select
-              value={activeSector}
-              onChange={(e) => {
-                setActiveSector(e.target.value as SectorId);
-                resetForm();
-                resetPointForm();
-              }}
-              className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-800 shadow-sm"
-            >
-              {SECTORS.map((sec) => (
-                <option key={sec.id} value={sec.id}>
-                  📍 Editando: {sec.name}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsConfigModalOpen(false);
-                resetForm();
-                resetPointForm();
-              }}
-              className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-200 rounded-full transition-colors"
-            >
-              <FiX className="text-xl" />
-            </button>
-          </div>
-        </div>
-
-        {/* Tab Navigation */}
-        <div className="flex flex-wrap border-b border-gray-200 px-6 bg-white gap-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab("list")}
-            className={`py-3 px-2 font-semibold text-sm border-b-2 transition-colors flex items-center gap-2 ${
-              activeTab === "list"
-                ? "border-emerald-600 text-emerald-700"
-                : "border-transparent text-gray-500 hover:text-gray-800"
-            }`}
-          >
-            <span>🏬 Locais (Lojas/Boxes)</span>
-            <span className="bg-gray-100 text-gray-700 text-xs px-2 py-0.5 rounded-full">
-              {objects.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              resetForm();
-              setActiveTab("form");
-            }}
-            className={`py-3 px-2 font-semibold text-sm border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === "form"
-                ? "border-emerald-600 text-emerald-700"
-                : "border-transparent text-gray-500 hover:text-gray-800"
-            }`}
-          >
-            <FiPlus className="text-base" />
-            <span>{formId ? "Editar Local" : "Novo Local"}</span>
-          </button>
-
-          <div className="h-6 w-px bg-gray-200 self-center mx-1" />
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("points")}
-            className={`py-3 px-2 font-semibold text-sm border-b-2 transition-colors flex items-center gap-2 ${
-              activeTab === "points"
-                ? "border-blue-600 text-blue-700"
-                : "border-transparent text-gray-500 hover:text-gray-800"
-            }`}
-          >
-            <FiMapPin className="text-base" />
-            <span>Pontos de Localização</span>
-            <span className="bg-blue-50 text-blue-700 text-xs px-2 py-0.5 rounded-full">
-              {locationPoints.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              resetPointForm();
-              setActiveTab("point-form");
-            }}
-            className={`py-3 px-2 font-semibold text-sm border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === "point-form"
-                ? "border-blue-600 text-blue-700"
-                : "border-transparent text-gray-500 hover:text-gray-800"
-            }`}
-          >
-            <FiPlus className="text-base" />
-            <span>{pointFormId ? "Editar Ponto" : "Novo Ponto"}</span>
-          </button>
-
-          <div className="h-6 w-px bg-gray-200 self-center mx-1" />
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("corridors")}
-            className={`py-3 px-2 font-semibold text-sm border-b-2 transition-colors flex items-center gap-2 ${
-              activeTab === "corridors"
-                ? "border-orange-600 text-orange-700"
-                : "border-transparent text-gray-500 hover:text-gray-800"
-            }`}
-          >
-            <FiGitCommit className="text-base" />
-            <span>Retas de Corredores</span>
-            <span className="bg-orange-50 text-orange-700 text-xs px-2 py-0.5 rounded-full">
-              {corridorLines.length}
-            </span>
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 bg-gray-50/40">
-          {/* 1. ABA LISTA DE LOJAS */}
           {activeTab === "list" && (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-gray-200 shadow-sm">
@@ -553,9 +416,6 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                     className="text-xs font-semibold px-3 py-2 border border-gray-200 rounded-lg bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
                     <option value="todos">Todos os Tipos</option>
-                    <option value="loja">🏬 Lojas</option>
-                    <option value="box">🛍️ Boxes</option>
-                    <option value="quiosque">🍔 Quiosques</option>
                     <option value="elevador">🛗 Elevadores</option>
                     <option value="escada_rolante">🎢 Escadas Rolantes</option>
                     <option value="esteira_rolante">🛤️ Esteiras Rolantes</option>
@@ -580,15 +440,6 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
 
                   <button
                     type="button"
-                    onClick={handleStartDemarcation}
-                    className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors"
-                  >
-                    <FiCrosshair />
-                    <span>Demarcar no Mapa</span>
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => {
                       resetForm();
                       setActiveTab("form");
@@ -596,45 +447,16 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                     className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-colors"
                   >
                     <FiPlus />
-                    <span>Novo Local</span>
+                    <span>Novo acesso ou serviço</span>
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[50vh] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3  pr-1">
                 {filteredObjects.length === 0 ? (
-                  <div className="col-span-2 text-center py-12 px-4 bg-gray-50/50 rounded-xl border border-dashed border-gray-200">
-                    <p className="font-bold text-gray-700 text-sm mb-1">
-                      {objects.length === 0
-                        ? "O mapa está limpo! Nenhum local cadastrado."
-                        : "Nenhum local encontrado com os filtros selecionados."}
-                    </p>
-                    <p className="text-xs text-gray-500 mb-4 max-w-sm mx-auto">
-                      {objects.length === 0
-                        ? "Clique no botão abaixo ou em 'Demarcar no Mapa' para adicionar seu primeiro box, loja ou quiosque."
-                        : "Tente buscar por outro termo ou limpar os filtros de tipo e categoria."}
-                    </p>
-                    {objects.length === 0 && (
-                      <div className="flex items-center justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleStartDemarcation}
-                          className="px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors"
-                        >
-                          📐 Demarcar no Mapa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            resetForm();
-                            setActiveTab("form");
-                          }}
-                          className="px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-colors"
-                        >
-                          + Novo Local
-                        </button>
-                      </div>
-                    )}
+                  <div className="md:col-span-2 text-center py-12 px-4 bg-gray-50/50 rounded-xl border border-dashed border-gray-200">
+                    Nenhum acesso ou serviço encontrado.
+
                   </div>
                 ) : (
                   filteredObjects.map((item) => {
@@ -666,26 +488,26 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                         </div>
 
                         <div className="flex items-center justify-between pt-3 mt-2 border-t border-gray-100 text-[11px] text-gray-500">
-                          <span>
-                            Coord: ({item.x}, {item.y}) • {item.width}×{item.height}px
-                          </span>
+                          <details><summary className="cursor-pointer">Posição na planta</summary>
+                            ({item.x}, {item.y}) • {item.width}×{item.height}px
+                          </details>
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => item.boxKeys ? onShop(item.id) : setEditingStore(item)}
+                              onClick={() => setEditingStore(item)}
                               className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
                               title="Editar local"
                             >
                               <FiEdit2 />
                             </button>
-                            {!item.boxKeys && <button
+                            <button
                               type="button"
                               onClick={() => handleDeleteStore(item.id, item.name)}
                               className="p-1.5 text-red-600 hover:bg-red-50 rounded-md transition-colors"
                               title="Excluir local"
                             >
                               <FiTrash2 />
-                            </button>}
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -698,7 +520,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                 <span className="text-gray-500">
                   Mostrando {filteredObjects.length} de {objects.length} locais
                 </span>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
                   <label className="flex items-center gap-1.5 text-blue-700 hover:text-blue-800 font-semibold cursor-pointer">
                     <FiUpload />
                     <span>Importar JSON</span>
@@ -717,15 +539,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                     <FiDownload />
                     <span>Exportar JSON</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleResetStores}
-                    className="flex items-center gap-1.5 text-gray-500 hover:text-red-700 font-medium"
-                    title="Remover todos os locais e deixar o mapa limpo"
-                  >
-                    <FiRefreshCw />
-                    <span>Limpar Tudo</span>
-                  </button>
+
                 </div>
               </div>
             </div>
@@ -734,10 +548,10 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
           {/* 2. ABA FORMULÁRIO DE LOJA */}
           {activeTab === "form" && (
             <form onSubmit={handleSaveStore} className="flex flex-col gap-5 max-w-2xl mx-auto bg-white p-6 rounded-2xl border border-gray-200 shadow-sm">
-              {formId && <button type="button" className="rounded-lg p-3 bg-emerald-800 font-semibold text-white" onClick={()=>onShop(formId)}>Editar estabelecimento, fotos e contatos</button>}
+
               <div className="flex items-center justify-between border-b pb-3">
                 <h3 className="text-base font-bold text-gray-900">
-                  {formId ? `Editar Local: "${formName}"` : "Cadastrar Novo Local / Box / Quiosque"}
+                  {formId ? `Editar infraestrutura: "${formName}"` : "Cadastrar acesso ou serviço"}
                 </h3>
                 <button
                   type="button"
@@ -758,7 +572,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                   <input
                     type="text"
                     required
-                    placeholder="Ex: Box 1145, Café do Centro, Loja Moda Sul"
+                    placeholder="Ex.: Elevador central"
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -786,11 +600,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                     }}
                     className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
                   >
-                    <optgroup label="Comércio">
-                      <option value="loja">🏬 Loja</option>
-                      <option value="box">🛍️ Box Comercial</option>
-                      <option value="quiosque">🍔 Quiosque / Alimentação</option>
-                    </optgroup>
+
                     <optgroup label="Acessos, Circulação & Infraestrutura">
                       <option value="elevador">🛗 Elevador</option>
                       <option value="escada_rolante">🎢 Escada Rolante</option>
@@ -1041,15 +851,6 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
-                    onClick={() => handleStartPointOnMap(false)}
-                    className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-colors"
-                  >
-                    <FiMapPin />
-                    <span>Marcar Ponto no Mapa</span>
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => {
                       resetPointForm();
                       setActiveTab("point-form");
@@ -1057,14 +858,14 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                     className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors"
                   >
                     <FiPlus />
-                    <span>Novo Ponto (Manual)</span>
+                    <span>Novo ponto</span>
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[50vh] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3  pr-1">
                 {filteredPoints.length === 0 ? (
-                  <div className="col-span-2 text-center py-12 px-4 bg-gray-50/50 rounded-xl border border-dashed border-gray-200">
+                  <div className="md:col-span-2 text-center py-12 px-4 bg-gray-50/50 rounded-xl border border-dashed border-gray-200">
                     <p className="font-bold text-gray-700 text-sm mb-1">
                       Nenhum ponto de localização encontrado.
                     </p>
@@ -1105,9 +906,10 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-gray-500 font-mono mt-0.5">
-                              ID: {pt.id} • Coord: ({pt.cx}, {pt.cy})
-                            </p>
+                            <details className="text-xs text-slate-500 mt-1">
+                              <summary className="cursor-pointer">Dados técnicos</summary>
+                              {pt.id} · ({pt.cx}, {pt.cy})
+                            </details>
                           </div>
                         </div>
 
@@ -1167,7 +969,7 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                 <span className="text-gray-500">
                   Mostrando {filteredPoints.length} de {locationPoints.length} pontos de localização
                 </span>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
                   <button
                     type="button"
                     onClick={handleClearAllPoints}
@@ -1285,10 +1087,10 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
               <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
                 <div>
                   <h4 className="text-sm font-bold text-gray-900">
-                    Malha de Retas dos Corredores (Caminhos Permitidos)
+                    Caminhos permitidos
                   </h4>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Desenhe retas pelos corredores da planta. A rota tracejada usará exatamente essas retas e seus cruzamentos para calcular o caminho mais curto sem passar sobre lojas.
+                    Desenhe os trechos por onde o visitante pode caminhar. As rotas seguem esses trechos e seus cruzamentos.
                   </p>
                 </div>
 
@@ -1327,9 +1129,9 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[48vh] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5  pr-1">
                 {corridorLines.length === 0 ? (
-                  <div className="col-span-2 text-center py-12 px-4 bg-gray-50/50 rounded-xl border border-dashed border-gray-200">
+                  <div className="md:col-span-2 text-center py-12 px-4 bg-gray-50/50 rounded-xl border border-dashed border-gray-200">
                     <p className="font-bold text-gray-700 text-sm mb-1">
                       Nenhuma reta de corredor desenhada.
                     </p>
@@ -1338,22 +1140,24 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
                     </p>
                   </div>
                 ) : (
-                  corridorLines.map((line) => (
+                  segments.map((line) => (
                     <div
                       key={line.id}
                       className="bg-white p-3 rounded-xl border border-gray-200 hover:border-orange-300 shadow-sm flex items-center justify-between gap-2"
                     >
                       <div>
                         <h5 className="text-xs font-bold text-gray-900">
-                          {line.name}
+                          {line.name}{segmentNumbers.get(line.name)! > 1 && " · Trecho "+line.index}
                         </h5>
-                        <p className="text-[11px] text-gray-500 font-mono mt-0.5">
+                        <details className="text-xs text-slate-500 mt-1">
+                          <summary className="cursor-pointer">Coordenadas</summary>
                           ({line.x1}, {line.y1}) → ({line.x2}, {line.y2})
-                        </p>
+                        </details>
                       </div>
                       <button
                         type="button"
                         onClick={() => {
+                          if (!window.confirm("Excluir o trecho "+line.index+" de "+line.name+"? As rotas podem mudar.")) return;
                           deleteCorridorLine(line.id);
                           toast.info(`Reta "${line.name}" removida.`);
                         }}
@@ -1410,9 +1214,8 @@ function ConfigModal({onShop}:{onShop:(id:string)=>void}) {
               </div>
             </div>
           )}
-        </div>
-      </div>
-    </div>
+    </AdminCenter>
+
   );
 }
 

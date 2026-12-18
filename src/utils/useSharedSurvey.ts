@@ -27,7 +27,8 @@ export async function api<T>(route: string, body?: unknown): Promise<T> {
           : "Sessão expirada. Entre novamente.",
       );
     if (route==="category") throw Error(response.status===423?"Categoria em uso. Remova os vínculos antes de excluir.":response.status===422?"Já existe uma categoria com esse nome.":response.status===409?"Lista alterada. Reabra as categorias.":"Confira o nome da categoria.");
-    if (response.status === 409 && route==="profile") throw Error("Cadastro atualizado em outro aparelho. Feche e reabra a loja.");
+    if (response.status === 409 && ["profile","release","remove-drawing"].includes(route)) throw Error("Cadastro atualizado em outro aparelho. Feche e reabra a loja.");
+    if (response.status === 412 && route==="release") throw Error("Há outra demarcação sobre este espaço. Confira a planta antes de remover.");
     if (response.status === 423 && route==="profile") throw Error("A outra ficha tem dados cadastrados ou foi selecionada parcialmente. Abra a ficha que deseja preservar e confira os boxes.");
     if (response.status === 412 && route==="profile") throw Error("A área cobre outro espaço. Use o + existente ou redesenhe dentro dos limites.");
     if (response.status === 422 && route==="profile") throw Error("Selecione espaços vizinhos, sem deixar intervalos entre eles.");

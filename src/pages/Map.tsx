@@ -196,24 +196,36 @@ function Map() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSector = normalizeSector(searchParams.get("sector") || "verde");
   const rawPosition = searchParams.get("position");
-  const [editor,setEditor]=useState<{initial?:ObjectItem}|null>(null);
+  function startDrawing() {
+    setIsConfigModalOpen(false);
+    setIsEditMode(false);
+    setIsDrawingCorridor(false);
+    setIsAddingPoint(false);
+    setDemarcationDraft(null);
+    setEditingStore(null);
+    setDrawSpace(true);
+    setIsDemarcating(true);
+  }
+  const [editor,setEditor]=useState<{initial:ObjectItem}|null>(null);
   const {displayNames,options,setOptions,shopCategories,refresh,isAdmin,toggleAdmin,loginOpen,setup,login,closeLogin,survey,showSurvey,openImport,closeImport,applySurvey} = useSharedSurvey(searchParams.get("admin"));
-  const [storeList, setStoreList] = useState<ObjectItem[]>(loadStores);
+  const [browserStores, setStoreList] = useState<ObjectItem[]>(loadStores);
+  const storeList = useMemo(() => browserStores.filter(o => !survey.spaces?.[o.id]?.released),
+    [browserStores,survey.spaces]);
   // Retire a browser draft only once its shared rectangle has been confirmed.
   // Also handles a reload after a lost save response.
   useEffect(() => {
     if (!survey.spaces) return;
-    const remaining = storeList.filter(o => {
+    const remaining = browserStores.filter(o => {
       const key = localShopKey(o);
       const cell = key && survey.spaces?.[key]?.cell;
       return !cell || cell[2] !== o.x || cell[3] !== o.y ||
         cell[4] !== o.width || cell[5] !== o.height;
     });
-    if (remaining.length !== storeList.length) {
+    if (remaining.length !== browserStores.length) {
       setStoreList(remaining);
       persistStores(remaining);
     }
-  }, [survey.spaces,storeList]);
+  }, [survey.spaces,browserStores]);
   const [showOccupancy,setShowOccupancy] = useState(false);
   const catalog = useMemo(() => withSpaces(baseCatalog,survey.spaces ?? {}),[survey.spaces]);
   const imported = useMemo(() => surveyStores(survey.names, catalog, storeList, survey.links, survey.spaces), [survey, catalog, storeList]);
@@ -315,10 +327,10 @@ function Map() {
     storesSource: ObjectItem[] = storeList,
     pointsSource: LocationPoint[] = allLocationPoints,
     linesSource: CorridorLine[] = allCorridorLines,
-    overlay = storesSource === storeList ? imported : surveyStores(survey.names, catalog, storesSource, survey.links, survey.spaces)
+    overlay = storesSource === storeList ? imported : surveyStores(survey.names, catalog, storesSource.filter(o=>!survey.spaces?.[o.id]?.released), survey.links, survey.spaces)
   ) {
     const sectorStores = [...storesSource, ...overlay].filter(
-      (s) => normalizeSector(s.sectorId) === sector
+      (s) => !survey.spaces?.[s.id]?.released && normalizeSector(s.sectorId) === sector
     );
     const sectorPoints = pointsSource.filter(
       (p) => normalizeSector(p.sectorId) === sector
@@ -551,14 +563,14 @@ function Map() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        objects: storeList,
+        objects: browserStores,
         locationPoints: allLocationPoints,
         corridorLines: allCorridorLines,
       }),
     }).catch(() => {
       /* ignore in production */
     });
-  }, [storeList, allLocationPoints, allCorridorLines]);
+  }, [browserStores, allLocationPoints, allCorridorLines]);
 
   useEffect(() => {
     setSearchParams({
@@ -574,7 +586,7 @@ function Map() {
       id: store.id || `cf-custom-${Date.now()}`,
       sectorId: store.sectorId || activeSector,
     } as ObjectItem;
-    const updated = [...storeList, newStore];
+    const updated = [...browserStores, newStore];
     setStoreList(updated);
     persistStores(updated);
     if (isAdmin && localShopKey(newStore)) {
@@ -594,7 +606,7 @@ function Map() {
       ...store,
       sectorId: store.sectorId || activeSector,
     };
-    const updated = storeList.map((s) =>
+    const updated = browserStores.map((s) =>
       s.id === normalized.id ? normalized : s
     );
     setStoreList(updated);
@@ -608,7 +620,7 @@ function Map() {
   }
 
   function deleteStore(storeId: string) {
-    const updated = storeList.filter((s) => s.id !== storeId);
+    const updated = browserStores.filter((s) => s.id !== storeId);
     setStoreList(updated);
     persistStores(updated);
     rebuildGraphForSector(
@@ -621,7 +633,7 @@ function Map() {
 
   function resetDefaultStores() {
     // Remove apenas os locais do setor ativo
-    const updated = storeList.filter(
+    const updated = browserStores.filter(
       (s) => normalizeSector(s.sectorId) !== activeSector
     );
     setStoreList(updated);
@@ -848,7 +860,7 @@ function Map() {
           ...o,
           sectorId: normalizeSector(o.sectorId),
         }))
-      : storeList;
+      : browserStores;
     const nextPoints = Array.isArray(data.locationPoints)
       ? data.locationPoints.map((p) => ({
           ...p,
@@ -956,7 +968,7 @@ function Map() {
               isDesktop ? "-ml-80 lg:ml-0" : ""
             } flex-col md:p-6 p-2 transition-all duration-150 ease-in overflow-hidden`}
           >
-            <Toolbar onDraw={()=>{setDrawSpace(true);setIsDemarcating(true)}} onShop={()=>setEditor({initial:objects.find(o=>o.name===navigation.end)})} onImport={openImport} onOccupancy={()=>setShowOccupancy(true)} />
+            <Toolbar onDraw={startDrawing} />
             {isAdmin && showOccupancy && (
               <Suspense fallback={<span>Carregando ocupação…</span>}>
                 <OccupancyDialog catalog={catalog} manual={storeList} names={survey.names}
@@ -989,7 +1001,10 @@ function Map() {
           </main>
           {navigation.end && isMobile && <MobileRouteDetails />}
         </div>
-        {isAdmin && <ConfigModal onShop={id=>{setIsConfigModalOpen(false);setEditor({initial:allObjects.find(o=>o.id===id)})}} />}
+        {isAdmin && <ConfigModal available={available} onDraw={startDrawing}
+          onImport={()=>{setIsConfigModalOpen(false);openImport()}}
+          onOccupancy={()=>{setIsConfigModalOpen(false);setShowOccupancy(true)}}
+          onShop={initial=>setEditor({initial})} />}
         {isAdmin && editor && <ShopEditor catalog={catalog} spaces={survey.spaces ?? {}} available={available} mapVersion={survey.version} updateOptions={setOptions} initial={editor.initial} stores={allObjects} categories={categories} close={()=>setEditor(null)} saved={()=>void refresh().catch(()=>toast.error("Recarregue o mapa para atualizar o cadastro."))} />}
         {!isAdmin && loginOpen && <AdminLogin setup={setup} login={login} close={closeLogin} />}
       </NavigationContext.Provider>
